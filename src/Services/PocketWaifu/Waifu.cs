@@ -703,7 +703,7 @@ namespace Sanakan.Services.PocketWaifu
                 new ItemWithCost(11999, ItemType.BetterIncreaseUpgradeCnt.ToItem()),
                 new ItemWithCost(1699,  ItemType.ChangeCardImage.ToItem()),
                 new ItemWithCost(32999, ItemType.SetCustomImage.ToItem()),
-                new ItemWithCost(4999,  ItemType.IncreaseUltimateAll.ToItem()),
+                new ItemWithCost(4999,  ItemType.IncreaseUltimateAllBig.ToItem()),
                 new ItemWithCost(1469,  ItemType.CreationItemBase.ToItem()),
                 new ItemWithCost(11999, ItemType.BloodOfYourWaifu.ToItem()),
                 new ItemWithCost(1599,  ItemType.ChangeStarType.ToItem()),
@@ -2954,6 +2954,7 @@ namespace Sanakan.Services.PocketWaifu
                 case ItemType.IncreaseUltimateHealth:
                 case ItemType.IncreaseUltimateHealthBig:
                 case ItemType.IncreaseUltimateAll:
+                case ItemType.IncreaseUltimateAllBig:
                     var res = card.CanUpgradePower((long)itemCnt * item.Type.UltimatePowerPoints());
                     if (res.Status == ExecutionResult.EStatus.Error)
                         return res;
@@ -3041,6 +3042,12 @@ namespace Sanakan.Services.PocketWaifu
                     card.AttackBonus += itemCnt * 4;
                     card.HealthBonus += itemCnt * 4;
                     card.DefenceBonus += itemCnt * 4;
+                    break;
+
+                case ItemType.IncreaseUltimateAllBig:
+                    card.AttackBonus += itemCnt * ItemExtension.AllPillStat;
+                    card.HealthBonus += itemCnt * ItemExtension.OnyxPillHealth;
+                    card.DefenceBonus += itemCnt * ItemExtension.AllPillStat;
                     break;
 
                 case ItemType.IncreasePrecision:

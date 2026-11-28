@@ -970,6 +970,8 @@ namespace Sanakan.Extensions
                 ItemType.IncreaseUltimateHealth => Room(MaxUltimateHealth, health, 5),
                 ItemType.IncreaseUltimateHealthBig => Room(MaxUltimateHealth, health, ItemExtension.EmeraldPillHealth),
                 ItemType.IncreaseUltimateAll => new[] { Room(MaxUltimateAttack, attack, 4), Room(MaxUltimateDefence, defence, 4), Room(MaxUltimateHealth, health, 4) }.Max(),
+                ItemType.IncreaseUltimateAllBig => new[] { Room(MaxUltimateAttack, attack, ItemExtension.AllPillStat), Room(MaxUltimateDefence, defence, ItemExtension.AllPillStat),
+                    Room(MaxUltimateHealth, health, ItemExtension.OnyxPillHealth) }.Max(),
                 _ => long.MaxValue,
             };
         }

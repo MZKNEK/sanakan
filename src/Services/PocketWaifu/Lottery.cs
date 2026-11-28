@@ -71,7 +71,7 @@ namespace Sanakan.Services.PocketWaifu
             (ItemType.IncreaseUltimateAttack,    25),
             (ItemType.IncreaseUltimateDefence,   15),
             (ItemType.IncreaseUltimateHealthBig, 7),
-            (ItemType.IncreaseUltimateAll,       3),
+            (ItemType.IncreaseUltimateAllBig,    3),
         }.ToRealList();
 
         private static List<ItemType> _food = new List<(ItemType, int)>

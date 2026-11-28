@@ -12,13 +12,14 @@ using Xunit;
 
 namespace Artifacts
 {
-    public class EmeraldPillTests : IDisposable
+    // the emerald and onyx pills take the place of the green and black ones, which stay usable
+    public class UpgradedPillTests : IDisposable
     {
         private const ulong Player = 11;
         private const ulong Wid = 601;
 
         private readonly FixedTime _time = new FixedTime();
-        private readonly string _path = Path.Combine(Path.GetTempPath(), $"sanakan-emerald-{Guid.NewGuid():N}.db");
+        private readonly string _path = Path.Combine(Path.GetTempPath(), $"sanakan-pills-{Guid.NewGuid():N}.db");
         private readonly LocalHttpServer _shindenServer = new LocalHttpServer(ctx =>
         {
             ctx.Response.StatusCode = 404;
@@ -77,6 +78,49 @@ namespace Artifacts
 
             Assert.Contains($"{ItemType.IncreaseUltimateHealthBig} - ", chances);
             Assert.DoesNotContain($"{ItemType.IncreaseUltimateHealth} - ", chances);
+        }
+
+        [Fact]
+        public void TheOnyxPillIsAProtectedPillGivingFourFourAndForty()
+        {
+            var type = ItemType.IncreaseUltimateAllBig;
+
+            Assert.Equal("Onyksowa pigułka", type.Name());
+            Assert.Equal(48, type.UltimatePowerPoints());
+            Assert.True(type.IsProtected());
+            Assert.True(type.CanUseMoreThanOne(false));
+            Assert.Equal(308, type.CValue());
+        }
+
+        [Fact]
+        public void TheBarracksAndTheLotteryGiveTheOnyxPillInPlaceOfTheBlackOne()
+        {
+            var barracks = new Waifu(null, null, null, new ListLogger(), null, null, null, _time, null, null, new FakeConfig()).GetItemsWithCostForShop(ShopType.Pvp);
+            var pills = Lottery.GetPillsChances().Select(x => x.Item1).ToList();
+
+            Assert.Equal(4999, barracks.Single(x => x.Item.Type == ItemType.IncreaseUltimateAllBig).Cost);
+            Assert.DoesNotContain(barracks, x => x.Item.Type == ItemType.IncreaseUltimateAll);
+            Assert.Contains(ItemType.IncreaseUltimateAllBig, pills);
+            Assert.DoesNotContain(ItemType.IncreaseUltimateAll, pills);
+        }
+
+        [Fact]
+        public async Task UsingTwoOnyxPills_AddsEightAttackAndDefenceAndEightyHealth()
+        {
+            var (ok, message, card, left) = await UseAsync(Ultimate(healthBonus: 0), pills: 2, detail: "2", type: ItemType.IncreaseUltimateAllBig);
+
+            Assert.True(ok, message);
+            Assert.Equal((8, 8, 80), (card.AttackBonus, card.DefenceBonus, card.HealthBonus));
+            Assert.Equal(0, left);
+        }
+
+        [Fact]
+        public async Task TheBlackPillStillWorks()
+        {
+            var (ok, message, card, _) = await UseAsync(Ultimate(healthBonus: 0), pills: 1, detail: "1", type: ItemType.IncreaseUltimateAll);
+
+            Assert.True(ok, message);
+            Assert.Equal((4, 4, 4), (card.AttackBonus, card.DefenceBonus, card.HealthBonus));
         }
 
         [Fact]

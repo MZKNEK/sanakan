@@ -102,6 +102,8 @@ namespace Sanakan.Extensions
                     return $"Znacznie zwiększa punkty życia karcie ultimate.";
                 case ItemType.IncreaseUltimateAll:
                     return $"Zwiększa wszystkie parametry karcie ultimate.";
+                case ItemType.IncreaseUltimateAllBig:
+                    return $"Zwiększa wszystkie parametry karcie ultimate, a punkty życia znacznie.";
                 case ItemType.GiveTagSlot:
                     return $"Zwiększa limit własnych oznaczeń.";
                 case ItemType.RemoveCurse:
@@ -169,6 +171,7 @@ namespace Sanakan.Extensions
                 case ItemType.IncreaseUltimateHealthBig:
                     return $"Zwiększono punkty życia karty!";
                 case ItemType.IncreaseUltimateAll:
+                case ItemType.IncreaseUltimateAllBig:
                     return $"Zwiększono parametry karty!";
                 case ItemType.RemoveCurse:
                     return $"Karta już nie jest przeklęta!";
@@ -279,6 +282,8 @@ namespace Sanakan.Extensions
                     return $"Szmaragdowa pigułka";
                 case ItemType.IncreaseUltimateAll:
                     return $"Czarna pigułka";
+                case ItemType.IncreaseUltimateAllBig:
+                    return $"Onyksowa pigułka";
                 case ItemType.RemoveCurse:
                     return $"Krwawa mary";
                 case ItemType.CreationItemBase:
@@ -421,6 +426,7 @@ namespace Sanakan.Extensions
                 case ItemType.IncreaseUltimateHealth:
                 case ItemType.IncreaseUltimateHealthBig:
                 case ItemType.IncreaseUltimateAll:
+                case ItemType.IncreaseUltimateAllBig:
                 case ItemType.IncreasePrecision:
                 case ItemType.CardFragment:
                 case ItemType.BloodOfYourWaifu:
@@ -539,6 +545,7 @@ namespace Sanakan.Extensions
                 case ItemType.IncreaseUltimateHealth:
                 case ItemType.IncreaseUltimateHealthBig:
                 case ItemType.IncreaseUltimateAll:
+                case ItemType.IncreaseUltimateAllBig:
                 case ItemType.SetCustomAnimatedImage:
                 case ItemType.PreAssembledMegumin:
                 case ItemType.PreAssembledGintoki:
@@ -583,6 +590,7 @@ namespace Sanakan.Extensions
             ItemType.IncreaseUltimateHealth   => 71,
             ItemType.IncreaseUltimateHealthBig => 205,
             ItemType.IncreaseUltimateAll      => 205,
+            ItemType.IncreaseUltimateAllBig   => 308,
             ItemType.SetCustomImage           => 666,
             ItemType.SetCustomAnimatedImage   => 3251,
             ItemType.RemoveCurse              => 802,
@@ -615,6 +623,8 @@ namespace Sanakan.Extensions
         }
 
         public const int EmeraldPillHealth = 60;
+        public const int OnyxPillHealth = 40;
+        public const int AllPillStat = 4;
 
         public static int UltimatePowerPoints(this ItemType type)
         {
@@ -625,6 +635,7 @@ namespace Sanakan.Extensions
                 case ItemType.IncreaseUltimateHealth: return 5;
                 case ItemType.IncreaseUltimateHealthBig: return EmeraldPillHealth;
                 case ItemType.IncreaseUltimateAll: return 12;
+                case ItemType.IncreaseUltimateAllBig: return 2 * AllPillStat + OnyxPillHealth;
                 default: return 0;
             }
         }

@@ -57,7 +57,8 @@ namespace Sanakan.Database.Models
         ChangeBorderVariant = 48,
         IncreasePrecision = 49,
         SeasonBoosterPack = 50,
-        IncreaseUltimateHealthBig = 51
+        IncreaseUltimateHealthBig = 51,
+        IncreaseUltimateAllBig = 52
     }
 
     public class Item
