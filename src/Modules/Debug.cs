@@ -1366,13 +1366,9 @@ namespace Sanakan.Modules
         [Remarks("")]
         public async Task ShowAccountMovesAsync()
         {
-            List<AccountTransfer> transfers;
+            List<AccountMove.Summary> transfers;
             using (var db = new Database.DatabaseContext(Config))
-            {
-                transfers = await db.AccountTransfers.AsQueryable().AsNoTracking().OrderByDescending(x => x.Date).Take(15)
-                    .Select(x => new AccountTransfer { Id = x.Id, FromId = x.FromId, ToId = x.ToId, DevId = x.DevId, Date = x.Date, RevertedAt = x.RevertedAt })
-                    .ToListAsync();
-            }
+                transfers = await AccountMove.ListAsync(db, 15);
 
             if (transfers.Count == 0)
             {
@@ -1381,16 +1377,15 @@ namespace Sanakan.Modules
             }
 
             var now = _time.Now();
-            var lines = transfers.OrderByDescending(x => x.Id).Select(x => $"**#{x.Id}** {x.Date:dd.MM.yyyy HH:mm} `{x.FromId}` → `{x.ToId}` (<@{x.DevId}>): "
+            var lines = transfers.Select(x => $"**#{x.Id}** {x.Date:dd.MM.yyyy HH:mm} `{x.FromId}` → `{x.ToId}` ({(x.DevId == 0 ? "strona" : $"<@{x.DevId}>")}): "
                 + (x.RevertedAt != null ? $"cofnięte {x.RevertedAt:dd.MM.yyyy HH:mm}"
-                    : x.Date + AccountMove.UndoPeriod < now ? "nie można już cofnąć" : $"można cofnąć do {(x.Date + AccountMove.UndoPeriod):dd.MM.yyyy HH:mm}"));
+                    : x.CanUndo(now) ? $"można cofnąć do {x.UndoUntil:dd.MM.yyyy HH:mm}" : "nie można już cofnąć"));
             await SafeReplyAsync("", embed: string.Join("\n", lines).ToEmbedMessage(EMType.Info).Build());
         }
 
-        // both accounts are touched at once, so nothing else runs meanwhile
         private async Task RunAccountTransferAsync(string name, Func<Database.DatabaseContext, Task<AccountMove.Result>> run, Func<AccountMove.Result, string> describe)
         {
-            var exe = new Executable(name, new Func<Task>(async () =>
+            var exe = AccountMove.Job(name, async () =>
             {
                 try
                 {
@@ -1405,7 +1400,7 @@ namespace Sanakan.Modules
                     Logger?.LogError($"Debug: {name}: {ex}");
                     await SafeReplyAsync("", embed: $"Nie udało się, nic nie zostało zmienione: {ex.Message}".ToEmbedMessage(EMType.Error).Build());
                 }
-            }), 0, Priority.High);
+            });
 
             if (!await _executor.TryAdd(exe, TimeSpan.FromSeconds(1)))
                 await SafeReplyAsync("", embed: "Kolejka bota jest pełna, spróbuj za chwilę.".ToEmbedMessage(EMType.Error).Build());

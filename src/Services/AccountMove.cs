@@ -24,7 +24,28 @@ namespace Sanakan.Services
         public static readonly TimeSpan UndoPeriod = TimeSpan.FromDays(30);
         public const ulong BotAccount = 1;
 
-        public record Result(string Error, AccountTransfer Transfer = null, int MovedCards = 0, int ReplacedCards = 0);
+        public enum Failure
+        {
+            None,
+            SameAccount,
+            ProtectedAccount,
+            MissingSource,
+            UnknownTransfer,
+            AlreadyUndone,
+            UndoExpired,
+            LaterTransfer,
+            MissingTarget,
+        }
+
+        public record Result(Failure Failure, string Error, AccountTransfer Transfer = null, int MovedCards = 0, int ReplacedCards = 0);
+
+        public record Summary(ulong Id, ulong FromId, ulong ToId, ulong DevId, DateTime Date, DateTime? RevertedAt, bool KeptTargetData)
+        {
+            public DateTime UndoUntil => Date + UndoPeriod;
+            public bool CanUndo(DateTime now) => RevertedAt == null && UndoUntil >= now;
+        }
+
+        private static Result Fail(Failure failure, string error) => new Result(failure, error);
 
         public sealed class Backup
         {
@@ -50,11 +71,11 @@ namespace Sanakan.Services
         public static async Task<Result> MoveAsync(DatabaseContext db, ulong fromId, ulong toId, ulong devId, DateTime now)
         {
             if (fromId == toId)
-                return new Result("Konto źródłowe i docelowe to to samo konto.");
+                return Fail(Failure.SameAccount, "Konto źródłowe i docelowe to to samo konto.");
             if (fromId == BotAccount || toId == BotAccount || fromId == 0 || toId == 0)
-                return new Result("Tego konta nie można przenosić ani nadpisywać.");
+                return Fail(Failure.ProtectedAccount, "Tego konta nie można przenosić ani nadpisywać.");
             if (!await db.Users.AsQueryable().AnyAsync(x => x.Id == fromId))
-                return new Result($"W bazie nie ma konta `{fromId}`.");
+                return Fail(Failure.MissingSource, $"W bazie nie ma konta `{fromId}`.");
 
             return await InTransactionAsync(db, async () =>
             {
@@ -69,7 +90,7 @@ namespace Sanakan.Services
                 var transfer = new AccountTransfer { FromId = fromId, ToId = toId, DevId = devId, Date = now, Backup = backup == null ? null : Pack(backup) };
                 db.AccountTransfers.Add(transfer);
                 await db.SaveChangesAsync();
-                return new Result(null, transfer, moved, replaced);
+                return new Result(Failure.None, null, transfer, moved, replaced);
             }, fromId, toId);
         }
 
@@ -77,11 +98,11 @@ namespace Sanakan.Services
         {
             var transfer = await db.AccountTransfers.AsQueryable().AsNoTracking().FirstOrDefaultAsync(x => x.Id == transferId);
             if (transfer == null)
-                return new Result($"Nie ma przeniesienia #{transferId}.");
+                return Fail(Failure.UnknownTransfer, $"Nie ma przeniesienia #{transferId}.");
             if (transfer.RevertedAt != null)
-                return new Result($"Przeniesienie #{transferId} zostało już cofnięte.");
+                return Fail(Failure.AlreadyUndone, $"Przeniesienie #{transferId} zostało już cofnięte.");
             if (transfer.Date + UndoPeriod < now)
-                return new Result($"Przeniesienia #{transferId} nie można już cofnąć, minęło {UndoPeriod.TotalDays:0} dni.");
+                return Fail(Failure.UndoExpired, $"Przeniesienia #{transferId} nie można już cofnąć, minęło {UndoPeriod.TotalDays:0} dni.");
 
             var ids = new[] { transfer.FromId, transfer.ToId };
             // compared here, SQLite cannot compare ulong columns
@@ -89,9 +110,9 @@ namespace Sanakan.Services
                 .Where(x => x.RevertedAt == null && (ids.Contains(x.FromId) || ids.Contains(x.ToId))).Select(x => x.Id).ToListAsync())
                 .Where(x => x > transfer.Id).DefaultIfEmpty().Max();
             if (later != 0)
-                return new Result($"Najpierw cofnij późniejsze przeniesienie #{later}, które dotyczy tych kont.");
+                return Fail(Failure.LaterTransfer, $"Najpierw cofnij późniejsze przeniesienie #{later}, które dotyczy tych kont.");
             if (!await db.Users.AsQueryable().AnyAsync(x => x.Id == transfer.ToId))
-                return new Result($"Konta `{transfer.ToId}` nie ma już w bazie, nie ma czego oddać.");
+                return Fail(Failure.MissingTarget, $"Konta `{transfer.ToId}` nie ma już w bazie, nie ma czego oddać.");
 
             return await InTransactionAsync(db, async () =>
             {
@@ -110,9 +131,18 @@ namespace Sanakan.Services
                 tracked.RevertedAt = now;
                 tracked.Backup = null;
                 await db.SaveChangesAsync();
-                return new Result(null, tracked, moved, replaced);
+                return new Result(Failure.None, null, tracked, moved, replaced);
             }, transfer.FromId, transfer.ToId, transfer.Backup == null ? 0 : Unpack(transfer.Backup).User.Shinden);
         }
+
+        // the newest first; ordered by date in the query, SQLite cannot order by ulong
+        public static async Task<List<Summary>> ListAsync(DatabaseContext db, int count)
+            => (await db.AccountTransfers.AsQueryable().AsNoTracking().OrderByDescending(x => x.Date).Take(count)
+                .Select(x => new Summary(x.Id, x.FromId, x.ToId, x.DevId, x.Date, x.RevertedAt, x.Backup != null)).ToListAsync())
+                .OrderByDescending(x => x.Id).ToList();
+
+        // both accounts are touched at once, so nothing else runs meanwhile
+        public static Executor.Executable Job(string name, Func<Task> work) => new Executor.Executable(name, work, 0, Executor.Priority.High);
 
         // past the undo period the replaced data is not kept any longer
         public static Task<int> ForgetExpiredBackupsAsync(DatabaseContext db, DateTime now)
