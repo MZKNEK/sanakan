@@ -1666,7 +1666,7 @@ namespace Sanakan.Modules
                         }
                         else if (Services.Fun.TakeATry(1d))
                         {
-                            item = ItemType.IncreaseUltimateHealth.ToItem();
+                            item = ItemType.IncreaseUltimateHealthBig.ToItem();
                         }
                     }
                     botuser.GameDeck.AddItem(item);
@@ -1790,7 +1790,7 @@ namespace Sanakan.Modules
                         }
                         else if (Services.Fun.TakeATry(1d))
                         {
-                            item = ItemType.IncreaseUltimateHealth.ToItem();
+                            item = ItemType.IncreaseUltimateHealthBig.ToItem();
                         }
                     }
                     botuser.GameDeck.AddItem(item);

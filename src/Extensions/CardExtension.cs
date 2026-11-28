@@ -968,6 +968,7 @@ namespace Sanakan.Extensions
                 ItemType.IncreaseUltimateAttack => Room(MaxUltimateAttack, attack, 5),
                 ItemType.IncreaseUltimateDefence => Room(MaxUltimateDefence, defence, 3),
                 ItemType.IncreaseUltimateHealth => Room(MaxUltimateHealth, health, 5),
+                ItemType.IncreaseUltimateHealthBig => Room(MaxUltimateHealth, health, ItemExtension.EmeraldPillHealth),
                 ItemType.IncreaseUltimateAll => new[] { Room(MaxUltimateAttack, attack, 4), Room(MaxUltimateDefence, defence, 4), Room(MaxUltimateHealth, health, 4) }.Max(),
                 _ => long.MaxValue,
             };
@@ -977,7 +978,7 @@ namespace Sanakan.Extensions
         {
             ItemType.IncreaseUltimateAttack => $"atak tej karty jest już maksymalny ({MaxUltimateAttack}).",
             ItemType.IncreaseUltimateDefence => $"obrona tej karty jest już maksymalna ({MaxUltimateDefence}).",
-            ItemType.IncreaseUltimateHealth => $"punkty życia tej karty są już maksymalne ({MaxUltimateHealth}).",
+            ItemType.IncreaseUltimateHealth or ItemType.IncreaseUltimateHealthBig => $"punkty życia tej karty są już maksymalne ({MaxUltimateHealth}).",
             _ => "wszystkie parametry tej karty są już maksymalne.",
         };
 

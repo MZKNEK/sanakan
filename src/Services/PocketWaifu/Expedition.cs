@@ -106,7 +106,7 @@ namespace Sanakan.Services.PocketWaifu
                     (ItemType.LotteryTicket,           2),
                     (ItemType.IncreaseUltimateAttack,  2),
                     (ItemType.IncreaseUltimateDefence, 2),
-                    (ItemType.IncreaseUltimateHealth,  4),
+                    (ItemType.IncreaseUltimateHealthBig, 4),
                 }.ToRealList()
             },
         };

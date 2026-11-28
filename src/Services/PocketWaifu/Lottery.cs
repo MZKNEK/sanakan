@@ -70,7 +70,7 @@ namespace Sanakan.Services.PocketWaifu
         {
             (ItemType.IncreaseUltimateAttack,    25),
             (ItemType.IncreaseUltimateDefence,   15),
-            (ItemType.IncreaseUltimateHealth,    7),
+            (ItemType.IncreaseUltimateHealthBig, 7),
             (ItemType.IncreaseUltimateAll,       3),
         }.ToRealList();
 

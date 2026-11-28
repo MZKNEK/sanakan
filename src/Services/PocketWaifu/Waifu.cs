@@ -2952,6 +2952,7 @@ namespace Sanakan.Services.PocketWaifu
                 case ItemType.IncreaseUltimateAttack:
                 case ItemType.IncreaseUltimateDefence:
                 case ItemType.IncreaseUltimateHealth:
+                case ItemType.IncreaseUltimateHealthBig:
                 case ItemType.IncreaseUltimateAll:
                     var res = card.CanUpgradePower((long)itemCnt * item.Type.UltimatePowerPoints());
                     if (res.Status == ExecutionResult.EStatus.Error)
@@ -3030,6 +3031,10 @@ namespace Sanakan.Services.PocketWaifu
 
                 case ItemType.IncreaseUltimateHealth:
                     card.HealthBonus += itemCnt * 5;
+                    break;
+
+                case ItemType.IncreaseUltimateHealthBig:
+                    card.HealthBonus += itemCnt * ItemExtension.EmeraldPillHealth;
                     break;
 
                 case ItemType.IncreaseUltimateAll:
