@@ -29,6 +29,8 @@ namespace Artifacts
         public Dictionary<ulong, Newtonsoft.Json.Linq.JArray> TitleCharacters { get; } = new Dictionary<ulong, Newtonsoft.Json.Linq.JArray>();
         // titles answered with 500 by title/{id}/characters
         public HashSet<ulong> FailingTitles { get; } = new HashSet<ulong>();
+        // title id -> title object answered by title/{id}/info
+        public Dictionary<ulong, Newtonsoft.Json.Linq.JObject> TitleInfos { get; } = new Dictionary<ulong, Newtonsoft.Json.Linq.JObject>();
         public int TitleCharactersRequests => _titleCharactersRequests;
         private int _titleCharactersRequests;
 
@@ -63,6 +65,13 @@ namespace Artifacts
                     }
                     else
                         ctx.Response.StatusCode = 404;
+                }
+                else if (System.Text.RegularExpressions.Regex.Match(ctx.Request.Url.AbsolutePath, @"/title/(\d+)/info$") is { Success: true } info
+                    && TitleInfos.TryGetValue(ulong.Parse(info.Groups[1].Value), out var title))
+                {
+                    ctx.Response.ContentType = "application/json";
+                    var body = new Newtonsoft.Json.Linq.JObject { ["title"] = title };
+                    await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(body.ToString()));
                 }
                 else
                 {

@@ -859,6 +859,26 @@ namespace Sanakan.Services.PocketWaifu
 
         public static long GetShopCost(int itemCount, int unitCost) => (long)itemCount * unitCost;
 
+        public const int MinCharactersInTitlePack = 4;
+        private const int TitlePackMidCharacters = 8;
+        private const int TitlePackFullCharacters = 16;
+        private const int TitlePackMaxCost = 10000;
+        private const int TitlePackMidCost = 2000;
+
+        // falls linearly from 10000 at 4 characters to 2000 at 8 and to the shop price at 16
+        public static int GetTitlePackCost(int characters, int shopCost)
+        {
+            if (characters >= TitlePackFullCharacters)
+                return shopCost;
+
+            if (characters >= TitlePackMidCharacters)
+                return (int)Math.Round(TitlePackMidCost - (TitlePackMidCost - shopCost) * (characters - TitlePackMidCharacters)
+                    / (double)(TitlePackFullCharacters - TitlePackMidCharacters), MidpointRounding.AwayFromZero);
+
+            return TitlePackMaxCost - (TitlePackMaxCost - TitlePackMidCost) * (characters - MinCharactersInTitlePack)
+                / (TitlePackMidCharacters - MinCharactersInTitlePack);
+        }
+
         public bool CheckIfUserCanBuy(ShopType type, User user, long cost)
         {
             switch (type)
@@ -877,23 +897,49 @@ namespace Sanakan.Services.PocketWaifu
             }
         }
 
+        public class ShopPurchase
+        {
+            public ShopType Type { get; init; }
+            public ItemWithCost Item { get; init; }
+            public int Number { get; init; }
+            public int Count { get; init; }
+            public long Cost { get; init; }
+            public bool CustomCost { get; init; }
+            public int Characters { get; init; }
+            public ulong TitleId { get; init; }
+            public string PackName { get; init; } = "";
+            public string Season { get; init; }
+
+            public bool NeedsConfirmation => Item.Item.Type == ItemType.RandomTitleBoosterPackSingleE;
+        }
+
         public async Task<Embed> ExecuteShopAsync(ShopType type, Config.IConfig config, IUser discordUser, int selectedItem, string specialCmd)
         {
+            var (reply, purchase) = await PrepareShopPurchaseAsync(type, discordUser, selectedItem, specialCmd);
+            return reply ?? await CompleteShopPurchaseAsync(config, discordUser, purchase);
+        }
+
+        // either a reply (shop view, item info or an error) or a purchase that is not paid yet
+        public async Task<(Embed Reply, ShopPurchase Purchase)> PrepareShopPurchaseAsync(ShopType type, IUser discordUser, int selectedItem, string specialCmd)
+        {
+            static (Embed, ShopPurchase) Reply(Embed embed) => (embed, null);
+            static (Embed, ShopPurchase) Error(string text) => (text.ToEmbedMessage(EMType.Error).Build(), null);
+
             var itemsToBuy = GetItemsWithCostForShop(type);
             if (selectedItem <= 0)
             {
-                return GetShopView(itemsToBuy, GetShopName(type), GetShopCurrencyName(type));
+                return Reply(GetShopView(itemsToBuy, GetShopName(type), GetShopCurrencyName(type)));
             }
 
             if (selectedItem > itemsToBuy.Length)
             {
-                return $"{discordUser.Mention} nie odnaleziono takiego przedmiotu do zakupu.".ToEmbedMessage(EMType.Error).Build();
+                return Error($"{discordUser.Mention} nie odnaleziono takiego przedmiotu do zakupu.");
             }
 
-            var thisItem = itemsToBuy[--selectedItem];
+            var thisItem = itemsToBuy[selectedItem - 1];
             if (specialCmd == "info")
             {
-                return GetItemShopInfo(thisItem);
+                return Reply(GetItemShopInfo(thisItem));
             }
 
             bool multipleParams = false;
@@ -908,12 +954,12 @@ namespace Sanakan.Services.PocketWaifu
                 {
                     if (!int.TryParse(moreNumbers[1], out itemCount))
                     {
-                        return $"{discordUser.Mention} liczbę poproszę, a nie jakieś bohomazy.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} liczbę poproszę, a nie jakieś bohomazy.");
                     }
 
                     if (!int.TryParse(moreNumbers[0], out titleId))
                     {
-                        return $"{discordUser.Mention} liczbę poproszę, a nie jakieś bohomazy.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} liczbę poproszę, a nie jakieś bohomazy.");
                     }
                 }
             }
@@ -921,7 +967,7 @@ namespace Sanakan.Services.PocketWaifu
             {
                 if (!int.TryParse(specialCmd, out itemCount))
                 {
-                    return $"{discordUser.Mention} liczbę poproszę, a nie jakieś bohomazy.".ToEmbedMessage(EMType.Error).Build();
+                    return Error($"{discordUser.Mention} liczbę poproszę, a nie jakieś bohomazy.");
                 }
                 titleId = itemCount;
             }
@@ -933,13 +979,14 @@ namespace Sanakan.Services.PocketWaifu
             ulong boosterPackTitleId = 0;
             string boosterPackTitleName = "";
             string boosterPackSeason = null;
-            const int minCharactersInPack = 8;
+            int unitCost = thisItem.Cost;
+            int charactersInTitle = 0;
             switch (thisItem.Item.Type)
             {
                 case ItemType.RandomTitleBoosterPackSingleE:
                     if (titleId < 1)
                     {
-                        return $"{discordUser.Mention} niepoprawne id serii.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} niepoprawne id serii.");
                     }
 
                     if (!multipleParams)
@@ -948,11 +995,11 @@ namespace Sanakan.Services.PocketWaifu
                     var titleInfo = await _shinden.GetInfoFromTitleAsync((ulong)titleId);
                     if (titleInfo == null)
                     {
-                        return $"{discordUser.Mention} nie odnaleziono tytułu o podanym id.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} nie odnaleziono tytułu o podanym id.");
                     }
                     if (titleInfo.TagCategories.Any(x => x.Tags.Any(x => x.Name.Equals("Reklama", StringComparison.InvariantCultureIgnoreCase))))
                     {
-                        return $"{discordUser.Mention} tytuł jest reklamą.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} tytuł jest reklamą.");
                     }
                     if (titleInfo is IAnimeTitleInfo ati)
                     {
@@ -965,17 +1012,20 @@ namespace Sanakan.Services.PocketWaifu
                     }
                     if (isWrongType)
                     {
-                        return $"{discordUser.Mention} tytuł posiada niepoprawny typ.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} tytuł posiada niepoprawny typ.");
                     }
                     var charsInTitle = await _shinden.GetCharactersFromTitleAsync(titleInfo.Id);
                     if (charsInTitle == null || charsInTitle.Count < 1)
                     {
-                        return $"{discordUser.Mention} nie odnaleziono postaci pod podanym tytułem.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} nie odnaleziono postaci pod podanym tytułem.");
                     }
-                    if (charsInTitle.Select(x => x.CharacterId).Where(x => x.HasValue).Distinct().Count() < minCharactersInPack)
+                    // rows without a character (e.g. staff only) come with id 0
+                    charactersInTitle = charsInTitle.Where(x => x.CharacterId > 0).Select(x => x.CharacterId).Distinct().Count();
+                    if (charactersInTitle < MinCharactersInTitlePack)
                     {
-                        return $"{discordUser.Mention} nie można kupić pakietu z tytułu z mniejszą liczbą postaci niż {minCharactersInPack}.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} nie można kupić pakietu z tytułu z mniejszą liczbą postaci niż {MinCharactersInTitlePack}.");
                     }
+                    unitCost = GetTitlePackCost(charactersInTitle, thisItem.Cost);
                     boosterPackTitleName = $" ({titleInfo.Title})";
                     boosterPackTitleId = titleInfo.Id;
                     break;
@@ -984,7 +1034,7 @@ namespace Sanakan.Services.PocketWaifu
                     var season = await _shinden.GetCurrentSeasonAsync();
                     if (season == null || season.Characters.Count == 0)
                     {
-                        return $"{discordUser.Mention} nie udało się pobrać obecnego sezonu z Shindena, spróbuj później.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} nie udało się pobrać obecnego sezonu z Shindena, spróbuj później.");
                     }
                     boosterPackTitleName = $" ({season.Name()})";
                     boosterPackSeason = season.Key;
@@ -995,7 +1045,7 @@ namespace Sanakan.Services.PocketWaifu
                 case ItemType.PreAssembledMegumin:
                     if (itemCount > 1)
                     {
-                        return $"{discordUser.Mention} można kupić tylko jeden taki przedmiot.".ToEmbedMessage(EMType.Error).Build();
+                        return Error($"{discordUser.Mention} można kupić tylko jeden taki przedmiot.");
                     }
                     break;
 
@@ -1003,15 +1053,56 @@ namespace Sanakan.Services.PocketWaifu
                     break;
             }
 
-            var realCost = GetShopCost(itemCount, thisItem.Cost);
-            string count = (itemCount > 1) ? $" x{itemCount}" : "";
+            return (null, new ShopPurchase
+            {
+                Type = type,
+                Item = thisItem,
+                Number = selectedItem,
+                Count = itemCount,
+                Cost = GetShopCost(itemCount, unitCost),
+                CustomCost = unitCost != thisItem.Cost,
+                Characters = charactersInTitle,
+                TitleId = boosterPackTitleId,
+                PackName = boosterPackTitleName,
+                Season = boosterPackSeason,
+            });
+        }
+
+        private string GetPurchaseName(ShopPurchase p) => $"{p.Item.Item.Name}{p.PackName}{(p.Count > 1 ? $" x{p.Count}" : "")}";
+
+        private Embed NotEnoughMoney(IUser discordUser, ShopPurchase p)
+            => $"{discordUser.Mention} nie posiadasz wystarczającej liczby {GetShopCurrencyName(p.Type)}!{(p.CustomCost ? $" Ten zakup kosztuje {p.Cost} {GetShopCurrencyName(p.Type)}." : "")}"
+                .ToEmbedMessage(EMType.Error).Build();
+
+        // asked before a purchase with NeedsConfirmation; a player who cannot afford it gets the error instead
+        public async Task<(Embed Question, Embed Error)> GetShopPurchaseQuestionAsync(Config.IConfig config, IUser discordUser, ShopPurchase p)
+        {
+            using (var db = new Database.DatabaseContext(config))
+            {
+                var bUser = await db.Users.AsNoTracking().Include(x => x.GameDeck).FirstOrDefaultAsync(x => x.Id == discordUser.Id);
+                if (bUser == null || !CheckIfUserCanBuy(p.Type, bUser, p.Cost))
+                    return (null, NotEnoughMoney(discordUser, p));
+            }
+
+            var characters = p.Characters > 0 ? $"\nPostaci w serii: **{p.Characters}**." : "";
+            return ($"{discordUser.Mention} czy na pewno chcesz kupić _{GetPurchaseName(p)}_ za **{p.Cost} {GetShopCurrencyName(p.Type)}**?{characters}\n\nPotwierdź reakcją ✅ albo anuluj ❌."
+                .ToEmbedMessage(EMType.Info).Build(), null);
+        }
+
+        public async Task<Embed> CompleteShopPurchaseAsync(Config.IConfig config, IUser discordUser, ShopPurchase p)
+        {
+            var thisItem = p.Item;
+            var itemCount = p.Count;
+            var realCost = p.Cost;
+            var type = p.Type;
+            string costInfo = p.CustomCost ? $" za {realCost} {GetShopCurrencyName(type)}" : "";
 
             using (var db = new Database.DatabaseContext(config))
             {
                 var bUser = await db.GetUserOrCreateWithCardsAsync(discordUser.Id, _time);
                 if (!CheckIfUserCanBuy(type, bUser, realCost))
                 {
-                    return $"{discordUser.Mention} nie posiadasz wystarczającej liczby {GetShopCurrencyName(type)}!".ToEmbedMessage(EMType.Error).Build();
+                    return NotEnoughMoney(discordUser, p);
                 }
 
                 if (thisItem.Item.Type.IsBoosterPack())
@@ -1019,15 +1110,15 @@ namespace Sanakan.Services.PocketWaifu
                     for (int i = 0; i < itemCount; i++)
                     {
                         var booster = thisItem.Item.Type.ToBoosterPack();
-                        if (boosterPackTitleId != 0)
+                        if (p.TitleId != 0)
                         {
-                            booster.Title = boosterPackTitleId;
-                            booster.Name += boosterPackTitleName;
+                            booster.Title = p.TitleId;
+                            booster.Name += p.PackName;
                         }
-                        if (boosterPackSeason != null)
+                        if (p.Season != null)
                         {
-                            booster.Season = boosterPackSeason;
-                            booster.Name += boosterPackTitleName;
+                            booster.Season = p.Season;
+                            booster.Name += p.PackName;
                         }
                         if (booster != null)
                         {
@@ -1059,12 +1150,12 @@ namespace Sanakan.Services.PocketWaifu
                 RemoveMoneyFromUser(type, bUser, realCost);
 
                 // the same label as the shop's can_afford, so sales can be set against it; it stays inside this call
-                GameTelemetry.Reason = GetShopItemLabel(type, selectedItem + 1, thisItem);
+                GameTelemetry.Reason = GetShopItemLabel(type, p.Number, thisItem);
                 await db.SaveChangesAsync();
 
                 QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
 
-                return $"{discordUser.Mention} zakupił: _{thisItem.Item.Name}{boosterPackTitleName}{count}_.".ToEmbedMessage(EMType.Success).Build();
+                return $"{discordUser.Mention} zakupił: _{GetPurchaseName(p)}_{costInfo}.".ToEmbedMessage(EMType.Success).Build();
             }
         }
 

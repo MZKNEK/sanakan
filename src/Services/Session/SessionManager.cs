@@ -249,9 +249,9 @@ namespace Sanakan.Services.Session
         private void ToggleAutoValidation(bool on)
         {
             if (on)
-                _timer.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
+                _timer?.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30));
             else
-                _timer.Change(Timeout.Infinite, Timeout.Infinite);
+                _timer?.Change(Timeout.Infinite, Timeout.Infinite);
         }
 
         private async Task AutoValidate()

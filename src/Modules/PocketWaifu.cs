@@ -570,7 +570,35 @@ namespace Sanakan.Modules
         [Remarks("1 info/4"), RequireWaifuCommandChannel, RequireLevel(10)]
         public async Task BuyItemAsync([Summary("nr przedmiotu")] int itemNumber = 0, [Summary("informacje/id tytułu/liczba przedmiotów do zakupu")] string info = "0")
         {
-            await SafeReplyAsync("", embed: await _waifu.ExecuteShopAsync(ShopType.Normal, Config, Context.User, itemNumber, info));
+            var (reply, purchase) = await _waifu.PrepareShopPurchaseAsync(ShopType.Normal, Context.User, itemNumber, info);
+            if (reply != null || !purchase.NeedsConfirmation)
+            {
+                await SafeReplyAsync("", embed: reply ?? await _waifu.CompleteShopPurchaseAsync(Config, Context.User, purchase));
+                return;
+            }
+
+            var (question, error) = await _waifu.GetShopPurchaseQuestionAsync(Config, Context.User, purchase);
+            if (error != null)
+            {
+                await SafeReplyAsync("", embed: error);
+                return;
+            }
+
+            var session = new AcceptSession(Context.User, null, Context.Client.CurrentUser);
+            await _session.KillSessionIfExistAsync(session);
+
+            var msg = await SafeReplyAsync("", embed: question);
+            if (msg == null) return;
+
+            await msg.AddReactionsAsync(session.StartReactions);
+            session.Actions = new AcceptShopPurchase(_waifu, Config)
+            {
+                Message = msg,
+                User = Context.User,
+                Purchase = purchase,
+            };
+            session.Message = msg;
+            await _session.TryAddSession(session);
         }
 
         [Command("użyjbk")]

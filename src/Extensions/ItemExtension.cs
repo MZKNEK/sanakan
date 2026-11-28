@@ -34,7 +34,8 @@ namespace Sanakan.Extensions
                 case ItemType.SeasonBoosterPack:
                     return "Dodaje nowy pakiet z dwiema losowymi kartami postaci z obecnego sezonu anime, sezon ustala się przy zakupie.";
                 case ItemType.RandomTitleBoosterPackSingleE:
-                    return "Dodaje nowy pakiet z dwiema losowymi, niewymienialnymi kartami z tytułu podanego przez kupującego.\n\nWykluczone jakości to: SS i S.";
+                    return "Dodaje nowy pakiet z dwiema losowymi, niewymienialnymi kartami z tytułu podanego przez kupującego.\n\nWykluczone jakości to: SS i S."
+                        + "\n\nCena zależy od liczby postaci w serii: od 10000 TC do 1409 TC (seria musi mieć co najmniej 4 postacie).";
                 case ItemType.AffectionRecoverySmall:
                     return "Poprawia odrobinę relacje z kartą.";
                 case ItemType.RandomNormalBoosterPackB:
