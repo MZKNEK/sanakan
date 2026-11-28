@@ -454,7 +454,7 @@ namespace Sanakan.Services
             private void Remember(DbContext context)
             {
                 if (context is DatabaseContext db)
-                    db.PendingTelemetry = Capture(context, _telemetry.Excluded());
+                    db.PendingTelemetry = db.SuppressTelemetry ? null : Capture(context, _telemetry.Excluded());
             }
 
             private void Commit(DbContext context)

@@ -208,6 +208,16 @@ namespace Sanakan.Services
         {
             try
             {
+                using var db = new Database.DatabaseContext(_config);
+                await AccountMove.ForgetExpiredBackupsAsync(db, _time.Now());
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Greeting: account transfer backups cleanup: {ex}");
+            }
+
+            try
+            {
                 // without a full guild list everyone would look absent
                 if (_client.ConnectionState != ConnectionState.Connected || _client.Guilds.Count == 0)
                     return;

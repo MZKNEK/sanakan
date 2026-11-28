@@ -48,6 +48,9 @@ namespace Artifacts
         [InlineData("dev nieobecni", "nieobecni")]
         [InlineData("dev nieobecni usuń", "nieobecni usuń")]
         [InlineData("dev recpower", "recpower")]
+        [InlineData("dev mvacc 10 20", "mvacc")]
+        [InlineData("dev mvacc undo 5", "mvacc undo")]
+        [InlineData("dev mvacc list", "mvacc list")]
         public async Task DevCommands_AreFound(string input, string expected)
         {
             var result = (await AllCommandsAsync()).Search(input);

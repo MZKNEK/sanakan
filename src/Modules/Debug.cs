@@ -1341,6 +1341,76 @@ namespace Sanakan.Modules
             await SafeReplyAsync("", embed: $"Użytkownik o id: `{id}` został wymazany.".ToEmbedMessage(EMType.Success).Build());
         }
 
+        [Command("mvacc", RunMode = RunMode.Async), Priority(1), RequireDev]
+        [Summary("przenosi całe konto gry na inne konto Discorda: dane konta docelowego zastępuje, a źródłowe usuwa; można to cofnąć przez 30 dni")]
+        [Remarks("845155646123 845155646124")]
+        public Task MoveAccountAsync([Summary("id starego konta")]ulong from, [Summary("id nowego konta")]ulong to)
+            => RunAccountTransferAsync("mvacc", db => AccountMove.MoveAsync(db, from, to, Context.User.Id, _time.Now()), result =>
+                $"Przeniesiono konto `{from}` na <@{to}> (`{to}`), przeniesienie **#{result.Transfer.Id}**.\n"
+                + $"Przeniesione karty: **{result.MovedCards}**. "
+                + (result.Transfer.Backup == null ? "Konto docelowe nie miało danych." : $"Zastąpione dane konta docelowego (kart: **{result.ReplacedCards}**) są zachowane.")
+                + $"\nCofnięcie do {(result.Transfer.Date + AccountMove.UndoPeriod):dd.MM.yyyy HH:mm}: `dev mvacc undo {result.Transfer.Id}`."
+                + "\nRole na serwerze się nie zmieniają.");
+
+        [Command("mvacc undo", RunMode = RunMode.Async), Priority(2), RequireDev]
+        [Summary("cofa przeniesienie konta: dane wracają na stare konto, a konto docelowe dostaje z powrotem to, co miało")]
+        [Remarks("12")]
+        public Task UndoAccountMoveAsync([Summary("numer przeniesienia")]ulong id)
+            => RunAccountTransferAsync("mvacc undo", db => AccountMove.UndoAsync(db, id, _time.Now()), result =>
+                $"Cofnięto przeniesienie **#{id}**: konto wróciło na `{result.Transfer.FromId}` (kart: **{result.MovedCards}**), "
+                + $"a `{result.Transfer.ToId}` ma z powrotem swoje dane."
+                + (result.ReplacedCards > 0 ? $"\nKonto `{result.Transfer.FromId}` miało w międzyczasie nowe karty (**{result.ReplacedCards}**), zostały usunięte." : ""));
+
+        [Command("mvacc list", RunMode = RunMode.Async), Priority(2), RequireDev]
+        [Summary("pokazuje ostatnie przeniesienia kont")]
+        [Remarks("")]
+        public async Task ShowAccountMovesAsync()
+        {
+            List<AccountTransfer> transfers;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                transfers = await db.AccountTransfers.AsQueryable().AsNoTracking().OrderByDescending(x => x.Date).Take(15)
+                    .Select(x => new AccountTransfer { Id = x.Id, FromId = x.FromId, ToId = x.ToId, DevId = x.DevId, Date = x.Date, RevertedAt = x.RevertedAt })
+                    .ToListAsync();
+            }
+
+            if (transfers.Count == 0)
+            {
+                await SafeReplyAsync("", embed: "Nie było jeszcze żadnych przeniesień kont.".ToEmbedMessage(EMType.Info).Build());
+                return;
+            }
+
+            var now = _time.Now();
+            var lines = transfers.OrderByDescending(x => x.Id).Select(x => $"**#{x.Id}** {x.Date:dd.MM.yyyy HH:mm} `{x.FromId}` → `{x.ToId}` (<@{x.DevId}>): "
+                + (x.RevertedAt != null ? $"cofnięte {x.RevertedAt:dd.MM.yyyy HH:mm}"
+                    : x.Date + AccountMove.UndoPeriod < now ? "nie można już cofnąć" : $"można cofnąć do {(x.Date + AccountMove.UndoPeriod):dd.MM.yyyy HH:mm}"));
+            await SafeReplyAsync("", embed: string.Join("\n", lines).ToEmbedMessage(EMType.Info).Build());
+        }
+
+        // both accounts are touched at once, so nothing else runs meanwhile
+        private async Task RunAccountTransferAsync(string name, Func<Database.DatabaseContext, Task<AccountMove.Result>> run, Func<AccountMove.Result, string> describe)
+        {
+            var exe = new Executable(name, new Func<Task>(async () =>
+            {
+                try
+                {
+                    AccountMove.Result result;
+                    using (var db = new Database.DatabaseContext(Config))
+                        result = await run(db);
+
+                    await SafeReplyAsync("", embed: (result.Error ?? describe(result)).ToEmbedMessage(result.Error == null ? EMType.Success : EMType.Error).Build());
+                }
+                catch (Exception ex)
+                {
+                    Logger?.LogError($"Debug: {name}: {ex}");
+                    await SafeReplyAsync("", embed: $"Nie udało się, nic nie zostało zmienione: {ex.Message}".ToEmbedMessage(EMType.Error).Build());
+                }
+            }), 0, Priority.High);
+
+            if (!await _executor.TryAdd(exe, TimeSpan.FromSeconds(1)))
+                await SafeReplyAsync("", embed: "Kolejka bota jest pełna, spróbuj za chwilę.".ToEmbedMessage(EMType.Error).Build());
+        }
+
         [Command("utitle"), Priority(1), RequireDev]
         [Summary("aktualizuje tytuł karty")]
         [Remarks("ssało")]

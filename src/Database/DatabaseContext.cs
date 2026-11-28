@@ -36,6 +36,9 @@ namespace Sanakan.Database
         // what the next save also counts although it writes no row of it, e.g. a card discarded as soon as it was drawn
         public List<(ulong Owner, string Metric, string Label, long Value)> TelemetryNotes { get; } = new();
 
+        // the save is not game activity (e.g. an account moved by a dev), GameTelemetry skips it
+        public bool SuppressTelemetry { get; set; }
+
         public DatabaseContext(IConfig config) : base()
         {
             _config = config;
@@ -90,6 +93,7 @@ namespace Sanakan.Database
         public DbSet<UserProfile> UserProfiles { get; set; }
         public DbSet<ProfileUnlock> ProfileUnlocks { get; set; }
         public DbSet<ProfilePicture> ProfilePictures { get; set; }
+        public DbSet<AccountTransfer> AccountTransfers { get; set; }
 
         public const string PictureKindSql = "CASE WHEN CustomImage IS NULL THEN (CASE WHEN Image IS NULL THEN 0 ELSE 1 END) ELSE (CASE WHEN IsAnimatedImage THEN 3 ELSE 2 END) END";
         public const string CursedSql = "CASE WHEN Curse <> 0 THEN 1 ELSE 0 END";
@@ -622,6 +626,11 @@ namespace Sanakan.Database
                 entity.Property(e => e.File).HasMaxLength(255);
                 entity.Property(e => e.Sha256).HasMaxLength(64);
                 entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<AccountTransfer>(entity =>
+            {
+                entity.HasKey(e => e.Id);
             });
 
             modelBuilder.Entity<LiftedPenalty>(entity =>

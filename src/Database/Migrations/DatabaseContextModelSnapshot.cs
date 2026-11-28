@@ -22,6 +22,37 @@ namespace Sanakan.Database.Migrations
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
 
+            modelBuilder.Entity("Sanakan.Database.Models.AccountTransfer", b =>
+                {
+                    b.Property<ulong>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint unsigned");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
+
+                    b.Property<byte[]>("Backup")
+                        .HasColumnType("longblob");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ulong>("DevId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<ulong>("FromId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<DateTime?>("RevertedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ulong>("ToId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AccountTransfers");
+                });
+
             modelBuilder.Entity("Sanakan.Database.Models.Analytics.CardExchange", b =>
                 {
                     b.Property<ulong>("Id")
