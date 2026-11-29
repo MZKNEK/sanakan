@@ -91,14 +91,19 @@ namespace Sanakan.Api.Models
             return Expression.Lambda<Func<Card, int>>(min, card);
         }
 
-        public static IOrderedQueryable<Card> Use(OrderType type, IQueryable<Card> query)
+        // the shown fatigue (GetCurrentFatigue) falls linearly from the expedition end, so it orders like the moment it reaches zero
+        internal static Expression<Func<Card, DateTime>> FatigueShown(DateTime now)
+            => x => x.ExpeditionEndDate.AddSeconds(x.Fatigue * 60 / Services.PocketWaifu.Waifu.FatigueRecoveryRate) > now
+                ? x.ExpeditionEndDate.AddSeconds(x.Fatigue * 60 / Services.PocketWaifu.Waifu.FatigueRecoveryRate) : now;
+
+        public static IOrderedQueryable<Card> Use(OrderType type, IQueryable<Card> query, DateTime now)
         {
             var orderedQuery = type switch
             {
                 OrderType.Overflow => query.OrderBy(x => x.BorderOverflow),
                 OrderType.OverflowDes => query.OrderByDescending(x => x.BorderOverflow),
-                OrderType.Fatigue => query.OrderBy(x => x.Fatigue),
-                OrderType.FatigueDes => query.OrderByDescending(x => x.Fatigue),
+                OrderType.Fatigue => query.OrderBy(FatigueShown(now)),
+                OrderType.FatigueDes => query.OrderByDescending(FatigueShown(now)),
                 OrderType.Curse => query.OrderBy(x => x.Cursed),
                 OrderType.CurseDes => query.OrderByDescending(x => x.Cursed),
                 OrderType.Atack => query.OrderBy(AttackShown),

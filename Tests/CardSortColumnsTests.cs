@@ -65,7 +65,7 @@ namespace Artifacts
             // SQLite cannot order by the ulong id tie-breaker, so the database is checked through the values it computed
             Assert.All(all, x => Assert.Equal(OldPicture(x), x.PictureKind));
             Assert.All(all, x => Assert.Equal(x.Curse != CardCurse.None, x.Cursed));
-            Assert.Equal(expected, CardsQueryFilter.Use(type, all.AsQueryable()).Select(x => x.Id));
+            Assert.Equal(expected, CardsQueryFilter.Use(type, all.AsQueryable(), _h.Time.Now()).Select(x => x.Id));
         }
 
         [Fact]

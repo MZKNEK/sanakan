@@ -56,7 +56,7 @@ namespace Artifacts
         [InlineData(OrderType.HealthDes)]
         public void StatSorts_FollowTheShownStats(OrderType type)
         {
-            var sorted = CardsQueryFilter.Use(type, RandomCards(2000).AsQueryable()).ToList();
+            var sorted = CardsQueryFilter.Use(type, RandomCards(2000).AsQueryable(), DateTime.Now).ToList();
 
             Func<Card, int> shown = type switch
             {
@@ -85,9 +85,52 @@ namespace Artifacts
             var shown = CardsQueryFilter.CritChanceShown.Compile();
             Assert.All(cards, x => Assert.Equal(x.GetCritChance(), shown(x)));
 
-            var values = CardsQueryFilter.Use(type, cards.AsQueryable()).Select(x => x.GetCritChance()).ToList();
+            var values = CardsQueryFilter.Use(type, cards.AsQueryable(), DateTime.Now).Select(x => x.GetCritChance()).ToList();
             var expected = type == OrderType.CritChanceDes ? values.OrderByDescending(x => x) : values.OrderBy(x => x);
             Assert.Equal(expected, values);
+        }
+
+        private class FixedTime : Sanakan.Services.Time.ISystemTime
+        {
+            private readonly DateTime _now;
+            public FixedTime(DateTime now) => _now = now;
+            public DateTime Now() => _now;
+        }
+
+        [Theory]
+        [InlineData(OrderType.Fatigue)]
+        [InlineData(OrderType.FatigueDes)]
+        public void FatigueSorts_FollowTheRecoveredFatigue(OrderType type)
+        {
+            var now = new DateTime(2026, 11, 29, 12, 0, 0);
+            var time = new FixedTime(now);
+            var random = new Random(777);
+            var cards = Enumerable.Range(1, 2000).Select(i => new Card
+            {
+                Id = (ulong)i,
+                Fatigue = random.Next(0, 4) == 0 ? 0 : random.NextDouble() * 1600,
+                ExpeditionEndDate = now.AddMinutes(-random.Next(2, 20000)),
+            }).ToList();
+            // a card that rested a long time shows no fatigue though its stored value is high
+            cards.Add(new Card { Id = 3001, Fatigue = 1500, ExpeditionEndDate = now.AddDays(-30) });
+            cards.Add(new Card { Id = 3002, Fatigue = 450, ExpeditionEndDate = now.AddMinutes(-5) });
+
+            var values = CardsQueryFilter.Use(type, cards.AsQueryable(), now).Select(x => x.GetCurrentFatigue(time)).ToList();
+
+            var expected = type == OrderType.FatigueDes ? values.OrderByDescending(x => x) : values.OrderBy(x => x);
+            Assert.Equal(expected.Select(x => Math.Round(x, 6)), values.Select(x => Math.Round(x, 6)));
+            Assert.Equal("Brak", cards.Single(x => x.Id == 3001).GetFatigueString(time));
+            Assert.Equal("Lekkie", cards.Single(x => x.Id == 3002).GetFatigueString(time));
+        }
+
+        [Fact]
+        public void FatigueSort_IsComputedByMySql()
+        {
+            using var db = new ModelIndexTests.MySqlContext();
+
+            var sql = CardsQueryFilter.Use(OrderType.Fatigue, db.Cards.AsQueryable(), DateTime.Now).Select(x => x.Id).Skip(0).Take(30).ToQueryString();
+
+            Assert.Contains("DATE_ADD(`c`.`ExpeditionEndDate`", sql);
         }
 
         [Fact]
@@ -95,7 +138,7 @@ namespace Artifacts
         {
             using var db = new ModelIndexTests.MySqlContext();
 
-            var sql = CardsQueryFilter.Use(OrderType.CritChanceDes, db.Cards.AsQueryable()).Select(x => x.Id).Skip(0).Take(30).ToQueryString();
+            var sql = CardsQueryFilter.Use(OrderType.CritChanceDes, db.Cards.AsQueryable(), DateTime.Now).Select(x => x.Id).Skip(0).Take(30).ToQueryString();
 
             Assert.Contains("ORDER BY `c`.`CritChance` + CASE", sql);
         }

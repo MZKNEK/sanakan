@@ -220,7 +220,7 @@ namespace Sanakan.Api.Controllers
                         .Where(x => x.Name.Contains(filter.SearchText) || x.Title.Contains(filter.SearchText));
                 }
 
-                query = CardsQueryFilter.Use(filter.OrderBy, query);
+                query = CardsQueryFilter.Use(filter.OrderBy, query, _time.Now());
                 query = FilterCardsByIds(query, filter);
                 query = FilterCardsByTags(query, filter);
                 var cards = await LoadPageAsync(db, query, offset, count,
@@ -318,7 +318,7 @@ namespace Sanakan.Api.Controllers
                     query = query.Where(x => x.Name.Contains(filter.SearchText) || x.Title.Contains(filter.SearchText));
                 }
 
-                query = CardsQueryFilter.Use(filter.OrderBy, query);
+                query = CardsQueryFilter.Use(filter.OrderBy, query, _time.Now());
                 query = FilterCardsByIds(query, filter);
                 query = FilterCardsByTags(query, filter);
 
@@ -1759,7 +1759,7 @@ namespace Sanakan.Api.Controllers
                 query = query.Where(x => ContainsText(x.Name, filter.SearchText) || ContainsText(x.Title, filter.SearchText));
             }
 
-            query = CardsQueryFilter.Use(filter.OrderBy, query);
+            query = CardsQueryFilter.Use(filter.OrderBy, query, _time.Now());
             query = FilterCardsByIds(query, filter);
 
             var cards = FilterCardsByTags(query, filter).ToList();
