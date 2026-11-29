@@ -21,6 +21,7 @@ namespace Sanakan.Services.Session
         private ILogger _logger { get; set; }
         private bool _added { get; set; }
         private volatile bool _disposed;
+        private volatile bool _finished;
         private int _disposeFlag;
         // the command that opened it; what it does on a reaction later is counted under that
         private readonly string _reason = GameTelemetry.Reason;
@@ -109,12 +110,14 @@ namespace Sanakan.Services.Session
             var task = new Executable($"session-{this}", new Func<Task<bool>>(async () =>
             {
                 var onExecute = OnExecute;
-                if (onExecute == null)
+                if (onExecute == null || _finished)
                     return true;
 
                 try
                 {
                     var res = await onExecute(context, this).ConfigureAwait(false);
+                    // a sync session is disposed 500 ms later, events queued meanwhile must not run it again
+                    if (res) _finished = true;
                     var onSyncEnd = OnSyncEnd;
                     if (res && RunMode == RunMode.Sync && onSyncEnd != null)
                     {

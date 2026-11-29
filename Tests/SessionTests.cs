@@ -105,6 +105,37 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task Executable_EventQueuedBeforeDisposal_DoesNotRunFinishedSessionAgain()
+        {
+            var runs = 0;
+            var session = new Session(User(1))
+            {
+                RunMode = RunMode.Sync,
+                OnExecute = (ctx, s) => Task.FromResult(++runs > 0),
+            };
+            session.SetDestroyer(s => Task.CompletedTask);
+
+            // e.g. the accept reaction added and removed at once: both events are queued before the delayed disposal
+            var first = session.GetExecutable(null);
+            var second = session.GetExecutable(null);
+
+            Assert.True(await first.ExecuteAsync(new EmptyServiceProvider()).WaitAsync(Timeout));
+            Assert.True(await second.ExecuteAsync(new EmptyServiceProvider()).WaitAsync(Timeout));
+            Assert.Equal(1, runs);
+        }
+
+        [Fact]
+        public async Task Executable_SessionNotFinished_RunsOnEveryEvent()
+        {
+            var runs = 0;
+            var session = new Session(User(1)) { OnExecute = (ctx, s) => Task.FromResult(++runs < 0) };
+
+            Assert.False(await session.GetExecutable(null).ExecuteAsync(new EmptyServiceProvider()).WaitAsync(Timeout));
+            Assert.False(await session.GetExecutable(null).ExecuteAsync(new EmptyServiceProvider()).WaitAsync(Timeout));
+            Assert.Equal(2, runs);
+        }
+
+        [Fact]
         public void Executable_HasAllParticipantsAsOwners()
         {
             var session = new Session(User(1));
