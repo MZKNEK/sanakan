@@ -4262,7 +4262,7 @@ namespace Sanakan.Modules
                 else if (fight.Winner.User.Id == duser.Id)
                     res = FightResult.Win;
 
-                var info = duser.GameDeck.CalculatePVPParams(duser.GameDeck, res);
+                var info = duser.GameDeck.CalculatePVPParams(euser.GameDeck, res);
                 string wStr = fight.Winner == null ? "Remis!" : $"Zwycięża {fight.Winner.User.Mention}!";
                 await SendDuelResultAsync(await GetFightTrashChannelAsync(db), $"⚔️ **Pojedynek testowy**:\n{Context.User.Mention} vs. {usr.Mention}\n\n{Moderator.JoinWithinLimit(deathLog.Split('\n'), 2000, "\n")}\n{wStr}\n{info}",
                     EMType.Info, fight, players);
