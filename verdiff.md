@@ -1,6 +1,7 @@
-# 1.5.1.6
+# 1.5.1.7
 
 Data: 2026-11-29
 
-- Dodano możliwość przeniesienia całego konta gry (kart, waluty, przedmiotów, profilu i postępów) na inne konto Discorda, gdy gracz zmienia konto; obsługa bota może to zrobić komendą albo ze strony.
-- Dodano możliwość cofnięcia przeniesienia konta przez 30 dni, które przywraca dane na starym koncie, a nowemu oddaje to, co miało wcześniej.
+- Naprawiono błąd, przez który podwójne kliknięcie potwierdzenia przy zakupie pakietu z tytułu mogło pokazać komunikat o braku TC, choć pakiet został już kupiony.
+- Naprawiono sortowanie kart po zmęczeniu, które teraz uwzględnia odpoczynek kart i układa je tak, jak pokazuje ich obecne zmęczenie.
+- Naprawiono pojedynek testowy, który liczył przewidywane nagrody bez uwzględnienia wybranego przeciwnika.
