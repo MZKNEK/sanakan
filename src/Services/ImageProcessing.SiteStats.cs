@@ -230,26 +230,61 @@ namespace Sanakan.Services
             return bar;
         }
 
-        // more planned and skipped titles than all the others together
-        internal static bool IsSiteStatsDreamer(params ISeriesStatus[] statuses)
+        public enum SiteStatsMood { Plain, Dreamer, Picky, Tasteless, Critic, Omnivore }
+
+        internal const ulong SiteStatsOmnivoreMinTitles = 100;
+        internal const ulong SiteStatsRatingMinCount = 20;
+
+        internal static SiteStatsMood GetSiteStatsMood(IListStats stats)
+            => GetSiteStatsMood(new[] { stats?.AnimeStatus, stats?.MangaStatus }, new[] { stats?.AnimeMeanScore, stats?.MangaMeanScore });
+
+        internal static SiteStatsMood GetSiteStatsMood(ISeriesStatus[] statuses, IMeanScore[] scores = null)
         {
-            ulong wishful = 0, rest = 0;
+            ulong rated = 0;
+            double ratingSum = 0;
+            foreach (var score in scores ?? Array.Empty<IMeanScore>())
+            {
+                if (score?.Rating is not double rating || (score.Count ?? 0) == 0)
+                    continue;
+                rated += score.Count.Value;
+                ratingSum += rating * score.Count.Value;
+            }
+            double? mean = rated >= SiteStatsRatingMinCount ? ratingSum / rated : null;
+
+            ulong planned = 0, skipped = 0, dropped = 0, rest = 0;
             foreach (var status in statuses)
             {
-                wishful += (status?.InPlan ?? 0) + (status?.Skipped ?? 0);
+                planned += status?.InPlan ?? 0;
+                skipped += status?.Skipped ?? 0;
+                dropped += status?.Dropped ?? 0;
                 rest += GetSiteStatsTitleCount(status);
             }
-            return wishful > rest;
+
+            if (planned > rest)
+                return SiteStatsMood.Dreamer;
+            if (skipped > 0 && skipped * 2 >= rest)
+                return SiteStatsMood.Picky;
+            if (mean > 8)
+                return SiteStatsMood.Tasteless;
+            if (mean < 5)
+                return SiteStatsMood.Critic;
+            if (rest >= SiteStatsOmnivoreMinTitles && (dropped + skipped) * 100 <= rest)
+                return SiteStatsMood.Omnivore;
+            return SiteStatsMood.Plain;
         }
 
-        internal static string GetSiteStatsSubtitle(SiteStatsKind kind, bool dreamer) => (kind, dreamer) switch
+        internal static string GetSiteStatsSubtitle(SiteStatsKind kind, SiteStatsMood mood) => (kind, mood) switch
         {
-            (SiteStatsKind.Anime, false) => "Statystyki anime",
-            (SiteStatsKind.Manga, false) => "Statystyki mangi",
-            (_, false) => "Statystyki anime i mangi",
-            (SiteStatsKind.Anime, true) => "Statystyki szaleńca, co tego i tak nie obejrzy",
-            (SiteStatsKind.Manga, true) => "Statystyki szaleńca, co tego i tak nie przeczyta",
-            (_, true) => "Statystyki szaleńca, co tego i tak nie obejrzy ani nie przeczyta",
+            (SiteStatsKind.Anime, SiteStatsMood.Dreamer) => "Statystyki szaleńca, co tego i tak nie obejrzy",
+            (SiteStatsKind.Manga, SiteStatsMood.Dreamer) => "Statystyki szaleńca, co tego i tak nie przeczyta",
+            (_, SiteStatsMood.Dreamer) => "Statystyki szaleńca, co tego i tak nie obejrzy ani nie przeczyta",
+            (_, SiteStatsMood.Picky) => "Statystyki wybrednego, co połowę odrzuca na starcie",
+            (_, SiteStatsMood.Tasteless) => "Statystyki bezguścia, któremu wszystko się podoba",
+            (_, SiteStatsMood.Critic) => "Statystyki krytyka, któremu nic się nie podoba",
+            (_, SiteStatsMood.Omnivore) => "Statystyki wszystkożercy, co dokończy wszystko",
+            (SiteStatsKind.Anime, _) => "Statystyki anime",
+            (SiteStatsKind.Manga, _) => "Statystyki mangi",
+            _ => "Statystyki anime i mangi",
         };
 
         private void DrawSiteStatsHeader(Image image, Image avatar, string name, string rank, string color, string subtitle)
@@ -551,7 +586,7 @@ namespace Sanakan.Services
 
                 var image = new Image<Rgba32>(SiteStatsWidth, SiteStatsPanelY + panelHeight + 16, GetOrCreateColor(SiteStatsBackground).ToPixel<Rgba32>());
                 DrawSiteStatsHeader(image, avatar, shindenInfo?.Name ?? "", shindenInfo?.Rank, color.RawValue.ToString("X6"),
-                    GetSiteStatsSubtitle(kind, IsSiteStatsDreamer(stats?.AnimeStatus, stats?.MangaStatus)));
+                    GetSiteStatsSubtitle(kind, GetSiteStatsMood(stats)));
 
                 switch (withData.Count)
                 {

@@ -11,6 +11,7 @@ using Sanakan.ShindenCompat;
 using Sanakan.ShindenCompat.Models;
 using Xunit;
 using SeriesStatus = Sanakan.ShindenCompat.Models.Entities.SeriesStatus;
+using MeanScore = Sanakan.ShindenCompat.Models.Entities.MeanScore;
 
 namespace Artifacts
 {
@@ -231,19 +232,67 @@ namespace Artifacts
         [Fact]
         public void SiteStatsSubtitleMocksPlanners()
         {
-            static SeriesStatus Status(ulong rest, ulong plan, ulong skip)
-                => new SeriesStatus { Completed = rest, InProgress = 0, OnHold = 0, Dropped = 0, InPlan = plan, Skipped = skip };
+            static SeriesStatus Status(ulong rest, ulong plan, ulong skip, ulong drop = 0)
+                => new SeriesStatus { Completed = rest - drop, InProgress = 0, OnHold = 0, Dropped = drop, InPlan = plan, Skipped = skip };
+            static Sanakan.Services.ImageProcessing.SiteStatsMood Mood(params SeriesStatus[] statuses)
+                => Sanakan.Services.ImageProcessing.GetSiteStatsMood(statuses);
+            const Sanakan.Services.ImageProcessing.SiteStatsMood Plain = Sanakan.Services.ImageProcessing.SiteStatsMood.Plain;
+            const Sanakan.Services.ImageProcessing.SiteStatsMood Dreamer = Sanakan.Services.ImageProcessing.SiteStatsMood.Dreamer;
+            const Sanakan.Services.ImageProcessing.SiteStatsMood Picky = Sanakan.Services.ImageProcessing.SiteStatsMood.Picky;
+            const Sanakan.Services.ImageProcessing.SiteStatsMood Omnivore = Sanakan.Services.ImageProcessing.SiteStatsMood.Omnivore;
 
-            Assert.False(Sanakan.Services.ImageProcessing.IsSiteStatsDreamer(null, null));
-            Assert.False(Sanakan.Services.ImageProcessing.IsSiteStatsDreamer(Status(10, 5, 5), null));
-            Assert.True(Sanakan.Services.ImageProcessing.IsSiteStatsDreamer(Status(10, 6, 5), null));
-            Assert.True(Sanakan.Services.ImageProcessing.IsSiteStatsDreamer(null, Status(0, 1, 0)));
+            Assert.Equal(Plain, Mood(null, null));
+            Assert.Equal(Plain, Mood(Status(10, 10, 0), null));
+            Assert.Equal(Dreamer, Mood(Status(10, 11, 0), null));
+            Assert.Equal(Dreamer, Mood(null, Status(0, 1, 0)));
             // the full view weighs anime and manga together
-            Assert.False(Sanakan.Services.ImageProcessing.IsSiteStatsDreamer(Status(0, 3, 0), Status(5, 0, 0)));
+            Assert.Equal(Plain, Mood(Status(0, 3, 0), Status(5, 0, 0)));
 
-            Assert.Equal("Statystyki anime", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Anime, false));
-            Assert.Contains("nie przeczyta", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Manga, true));
-            Assert.Contains("nie obejrzy ani nie przeczyta", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.All, true));
+            // skipped titles are not plans, but many of them make the user picky
+            Assert.Equal(Picky, Mood(Status(10, 5, 50), null));
+            Assert.Equal(Picky, Mood(Status(10, 0, 5), null));
+            Assert.Equal(Plain, Mood(Status(10, 0, 4), null));
+            Assert.Equal(Dreamer, Mood(Status(10, 11, 50), null));
+
+            // almost nothing dropped or skipped on a long enough list
+            Assert.Equal(Omnivore, Mood(Status(100, 0, 0)));
+            Assert.Equal(Omnivore, Mood(Status(1000, 0, 4, 6)));
+            Assert.Equal(Plain, Mood(Status(1000, 0, 5, 6)));
+            Assert.Equal(Plain, Mood(Status(99, 0, 0)));
+
+            static Sanakan.Services.ImageProcessing.SiteStatsMood Rated(SeriesStatus status, params MeanScore[] scores)
+                => Sanakan.Services.ImageProcessing.GetSiteStatsMood(new[] { status }, scores);
+            static MeanScore Score(double? rating, ulong? count) => new MeanScore { Rating = rating, Count = count };
+            const Sanakan.Services.ImageProcessing.SiteStatsMood Tasteless = Sanakan.Services.ImageProcessing.SiteStatsMood.Tasteless;
+            const Sanakan.Services.ImageProcessing.SiteStatsMood Critic = Sanakan.Services.ImageProcessing.SiteStatsMood.Critic;
+
+            Assert.Equal(Tasteless, Rated(Status(10, 0, 0), Score(8.1, 20)));
+            Assert.Equal(Plain, Rated(Status(10, 0, 0), Score(8.0, 20)));
+            Assert.Equal(Critic, Rated(Status(10, 0, 0), Score(4.9, 20)));
+            Assert.Equal(Plain, Rated(Status(10, 0, 0), Score(5.0, 20)));
+            // too few ratings to judge
+            Assert.Equal(Plain, Rated(Status(10, 0, 0), Score(9.5, 19)));
+            Assert.Equal(Plain, Rated(Status(10, 0, 0), Score(null, 50), Score(1, null)));
+            // the full view weighs both means by their rating counts: (9 * 30 + 3 * 10) / 40 = 7.5
+            Assert.Equal(Plain, Rated(Status(10, 0, 0), Score(9, 30), Score(3, 10)));
+            Assert.Equal(Tasteless, Rated(Status(10, 0, 0), Score(9, 30), Score(6, 10)));
+            // list jokes come first, the mean beats the omnivore
+            Assert.Equal(Dreamer, Rated(Status(10, 11, 0), Score(9, 30)));
+            Assert.Equal(Picky, Rated(Status(10, 0, 5), Score(2, 30)));
+            Assert.Equal(Critic, Rated(Status(200, 0, 0), Score(2, 30)));
+
+            // the cases that prompted these rules
+            Assert.Equal(Plain, Mood(Status(1111, 483, 30), Status(1036, 1230, 693)));
+            Assert.Equal(Omnivore, Mood(Status(2305, 1668, 5, 7), Status(736, 930, 1)));
+
+            Assert.Equal("Statystyki anime", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Anime, Plain));
+            Assert.Equal("Statystyki anime i mangi", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.All, Plain));
+            Assert.Contains("nie przeczyta", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Manga, Dreamer));
+            Assert.Contains("nie obejrzy ani nie przeczyta", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.All, Dreamer));
+            Assert.Contains("wybrednego", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Manga, Picky));
+            Assert.Contains("wszystkożercy", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Anime, Omnivore));
+            Assert.Contains("bezguścia", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.All, Tasteless));
+            Assert.Contains("krytyka", Sanakan.Services.ImageProcessing.GetSiteStatsSubtitle(Sanakan.Services.ImageProcessing.SiteStatsKind.Manga, Critic));
         }
 
         [Fact]
