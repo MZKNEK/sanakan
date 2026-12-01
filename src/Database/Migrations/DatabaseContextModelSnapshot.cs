@@ -744,12 +744,6 @@ namespace Sanakan.Database.Migrations
                     b.Property<ulong>("GlobalEmotesRole")
                         .HasColumnType("bigint unsigned");
 
-                    b.Property<string>("GoodbyeMessage")
-                        .HasColumnType("longtext");
-
-                    b.Property<ulong>("GreetingChannel")
-                        .HasColumnType("bigint unsigned");
-
                     b.Property<ulong>("LogChannel")
                         .HasColumnType("bigint unsigned");
 
@@ -797,9 +791,6 @@ namespace Sanakan.Database.Migrations
 
                     b.Property<ulong>("WaifuRole")
                         .HasColumnType("bigint unsigned");
-
-                    b.Property<string>("WelcomeMessage")
-                        .HasColumnType("longtext");
 
                     b.Property<string>("WelcomeMessagePW")
                         .HasColumnType("longtext");

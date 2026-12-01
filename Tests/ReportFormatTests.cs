@@ -180,5 +180,27 @@ namespace Artifacts
             Assert.Equal("*brak tekstu*", image.Description);
             Assert.Equal("1", image.Fields.Single(x => x.Name == "Załączniki").Value);
         }
+
+        [Fact]
+        public void MemberLog_ShowsJoinWithAccountAgeAndLeaveWithout()
+        {
+            var now = Written.AddDays(3);
+            var user = new Mock<IUser>();
+            user.SetupGet(x => x.Id).Returns(42);
+            user.SetupGet(x => x.Username).Returns("PrzykładowyNick");
+            user.SetupGet(x => x.CreatedAt).Returns(Written);
+            user.Setup(x => x.GetAvatarUrl(It.IsAny<ImageFormat>(), It.IsAny<ushort>())).Returns("https://cdn.example/avatar.png");
+
+            var joined = DeletedLog.BuildMemberMessage(user.Object, true, now);
+            Assert.Equal("📥 Dołączył do serwera <@42>", joined.Description);
+            Assert.Equal("PrzykładowyNick (42)", joined.Author?.Name);
+            Assert.Equal(now, joined.Timestamp);
+            Assert.Equal($"<t:{Written.ToUnixTimeSeconds()}:R>", joined.Fields.Single(x => x.Name == "Konto założone").Value);
+
+            var left = DeletedLog.BuildMemberMessage(user.Object, false, now);
+            Assert.Equal("📤 Wyszedł z serwera <@42>", left.Description);
+            Assert.Empty(left.Fields);
+            Assert.NotEqual(joined.Color, left.Color);
+        }
     }
 }

@@ -167,6 +167,22 @@ namespace Sanakan.Services
 
         private static string ChannelMention(ulong? id) => id.HasValue ? $"<#{id.Value}>" : "??";
 
+        public static Embed BuildMemberMessage(IUser user, bool joined, DateTimeOffset now)
+        {
+            var embed = new EmbedBuilder
+            {
+                Color = joined ? JoinedColor : DeletedColor,
+                Author = new EmbedAuthorBuilder().WithUser(user, true),
+                Description = $"{(joined ? "📥 Dołączył do serwera" : "📤 Wyszedł z serwera")} <@{user.Id}>",
+                Timestamp = now,
+            };
+
+            if (joined)
+                embed.AddField("Konto założone", $"<t:{user.CreatedAt.ToUnixTimeSeconds()}:R>", true);
+
+            return embed.Build();
+        }
+
         private static readonly Color JoinedColor = new Color(59, 165, 93);
 
         private async Task LogMessageAsync(SocketGuildChannel channel, IMessage oldMessage, IMessage newMessage = null)

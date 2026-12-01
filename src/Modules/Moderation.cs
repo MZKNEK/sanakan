@@ -343,36 +343,6 @@ namespace Sanakan.Modules
             }
         }
 
-        [Command("przywitanie")]
-        [Alias("welcome")]
-        [Summary("ustawia/wyświetla wiadomość przywitania")]
-        [Remarks("No elo ^mention!"), RequireAdminRole]
-        public async Task SetOrShowWelcomeMessageAsync([Summary("wiadomość (off - wyłączenie)")][Remainder] string messsage = null)
-        {
-            using (var db = new Database.DatabaseContext(Config))
-            {
-                var config = await db.GetGuildConfigOrCreateAsync(Context.Guild.Id);
-                if (messsage == null)
-                {
-                    await SafeReplyAsync("", embed: $"**Wiadomość powitalna:**\n\n{config?.WelcomeMessage ?? "off"}".ToEmbedMessage(EMType.Bot).Build());
-                    return;
-                }
-
-                if (messsage.Length > 2000)
-                {
-                    await SafeReplyAsync("", embed: ConfigFormat.TooLong(messsage.Length).ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                config.WelcomeMessage = messsage;
-                await db.SaveChangesAsync();
-
-                QueryCache.ExpireTag(new string[] { CacheTags.Guild(Context.Guild.Id) });
-            }
-
-            await SafeReplyAsync("", embed: ConfigFormat.GreetingSet("wiadomość powitalną", messsage).ToEmbedMessage(EMType.Success).Build());
-        }
-
         [Command("przywitaniepw")]
         [Alias("welcomepw")]
         [Summary("ustawia/wyświetla wiadomość przywitania wysyłanego na pw")]
@@ -401,36 +371,6 @@ namespace Sanakan.Modules
             }
 
             await SafeReplyAsync("", embed: ConfigFormat.GreetingSet("wiadomość powitalną wysyłaną na PW", messsage).ToEmbedMessage(EMType.Success).Build());
-        }
-
-        [Command("pożegnanie")]
-        [Alias("pozegnanie", "goodbye")]
-        [Summary("ustawia/wyświetla wiadomość pożegnalną")]
-        [Remarks("Nara ^nick?"), RequireAdminRole]
-        public async Task SetOrShowGoodbyeMessageAsync([Summary("wiadomość (off - wyłączenie)")][Remainder] string messsage = null)
-        {
-            using (var db = new Database.DatabaseContext(Config))
-            {
-                var config = await db.GetGuildConfigOrCreateAsync(Context.Guild.Id);
-                if (messsage == null)
-                {
-                    await SafeReplyAsync("", embed: $"**Wiadomość pożegnalna:**\n\n{config?.GoodbyeMessage ?? "off"}".ToEmbedMessage(EMType.Bot).Build());
-                    return;
-                }
-
-                if (messsage.Length > 2000)
-                {
-                    await SafeReplyAsync("", embed: ConfigFormat.TooLong(messsage.Length).ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                config.GoodbyeMessage = messsage;
-                await db.SaveChangesAsync();
-
-                QueryCache.ExpireTag(new string[] { CacheTags.Guild(Context.Guild.Id) });
-            }
-
-            await SafeReplyAsync("", embed: ConfigFormat.GreetingSet("wiadomość pożegnalną", messsage).ToEmbedMessage(EMType.Success).Build());
         }
 
         [Command("role", RunMode = RunMode.Async)]
@@ -1058,7 +998,7 @@ namespace Sanakan.Modules
         }
 
         [Command("logch")]
-        [Summary("ustawia kanał logowania usuniętych wiadomości")]
+        [Summary("ustawia kanał logów: usunięte i edytowane wiadomości, kanały głosowe, wejścia i wyjścia z serwera")]
         [Remarks(""), RequireAdminRole]
         public async Task SetLogChannelAsync()
         {
@@ -1078,29 +1018,6 @@ namespace Sanakan.Modules
             }
 
             await SafeReplyAsync("", embed: $"Ustawiono <#{Context.Channel.Id}> jako kanał logowania usuniętych wiadomości.".ToEmbedMessage(EMType.Success).Build());
-        }
-
-        [Command("helloch")]
-        [Summary("ustawia kanał witania nowych użytkowników")]
-        [Remarks(""), RequireAdminRole]
-        public async Task SetGreetingChannelAsync()
-        {
-            using (var db = new Database.DatabaseContext(Config))
-            {
-                var config = await db.GetGuildConfigOrCreateAsync(Context.Guild.Id);
-                if (config.GreetingChannel == Context.Channel.Id)
-                {
-                    await SafeReplyAsync("", embed: $"Kanał <#{Context.Channel.Id}> już jest ustawiony jako kanał witania nowych użytkowników.".ToEmbedMessage(EMType.Bot).Build());
-                    return;
-                }
-
-                config.GreetingChannel = Context.Channel.Id;
-                await db.SaveChangesAsync();
-
-                QueryCache.ExpireTag(new string[] { CacheTags.Guild(Context.Guild.Id) });
-            }
-
-            await SafeReplyAsync("", embed: $"Ustawiono <#{Context.Channel.Id}> jako kanał witania nowych użytkowników.".ToEmbedMessage(EMType.Success).Build());
         }
 
         [Command("notifch")]

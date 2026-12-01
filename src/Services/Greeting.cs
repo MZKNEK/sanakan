@@ -151,8 +151,7 @@ namespace Sanakan.Services
                 var config = await db.GetCachedGuildFullConfigAsync(user.Guild.Id);
                 if (config == null) return;
 
-                if (config.WelcomeMessage != null && config.WelcomeMessage != "off")
-                    await SendMessageAsync(ReplaceTags(user, config.WelcomeMessage), user.Guild.GetTextChannel(config.GreetingChannel));
+                await LogMemberAsync(user.Guild, config.LogChannel, user, true);
 
                 if (config.WelcomeMessagePW == null) return;
                 if (config.WelcomeMessagePW == "off") return;
@@ -182,9 +181,8 @@ namespace Sanakan.Services
                 using (var db = new Database.DatabaseContext(_config))
                 {
                     var config = await db.GetCachedGuildFullConfigAsync(guild.Id);
-
-                    if (config?.GoodbyeMessage != null && config.GoodbyeMessage != "off")
-                        await SendMessageAsync(ReplaceTags(user, config.GoodbyeMessage), guild.GetTextChannel(config.GreetingChannel));
+                    if (config != null)
+                        await LogMemberAsync(guild, config.LogChannel, user, false);
                 }
             }
 
@@ -303,9 +301,19 @@ namespace Sanakan.Services
             return false;
         }
 
-        private async Task SendMessageAsync(string message, ITextChannel channel)
+        private async Task LogMemberAsync(SocketGuild guild, ulong channelId, SocketUser user, bool joined)
         {
-            if (channel != null) await channel.SendMessageAsync(message);
+            var channel = guild.GetTextChannel(channelId);
+            if (channel == null) return;
+
+            try
+            {
+                await channel.SendMessageAsync("", embed: DeletedLog.BuildMemberMessage(user, joined, new DateTimeOffset(_time.Now())));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Greeting: member log g{guild.Id} u{user.Id}: {ex}");
+            }
         }
 
         private string ReplaceTags(SocketUser user, string message)

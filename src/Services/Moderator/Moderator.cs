@@ -205,7 +205,7 @@ namespace Sanakan.Services
                 + $"Gracz: {Role(config.UserRole)} · Wyciszenie: {Role(config.MuteRole)} · Wyciszenie moda: {Role(config.ModMuteRole)}\n"
                 + $"Globalne emotki: {Role(config.GlobalEmotesRole)} · Nitro: {Role(config.NitroRole)} · Waifu: {Role(config.WaifuRole)}";
 
-            var channels = $"Kary: {Channel(config.NotificationChannel)} · Powitania: {Channel(config.GreetingChannel)} · Zgłoszenia: {Channel(config.RaportChannel)}\n"
+            var channels = $"Kary: {Channel(config.NotificationChannel)} · Zgłoszenia: {Channel(config.RaportChannel)}\n"
                 + $"Todo: {Channel(config.ToDoChannel)} · NSFW: {Channel(config.NsfwChannel)} · Log wiadomości: {Channel(config.LogChannel)}";
 
             var waifu = config.WaifuConfig;
