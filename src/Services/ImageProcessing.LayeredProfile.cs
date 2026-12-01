@@ -143,7 +143,7 @@ namespace Sanakan.Services
                 Time = FormatSiteStatsTime(time),
                 Mean = FormatSiteStatsRating(rating),
                 Recent = GetSiteStatsUniqueEntries(recent).Take(ListPanelLayer.MaxRecent)
-                    .Select(x => new ProfileRecentTitle { Title = x.Title, Progress = x.Progress, Ratio = x.Ratio, CoverUrl = x.CoverUrl }).ToList(),
+                    .Select(x => new ProfileRecentTitle { Title = x.Title, Done = x.Done, Total = x.Total, Ratio = x.Ratio, CoverUrl = x.CoverUrl }).ToList(),
             };
 
         // a moving profile that runs out of memory (ImageProcessing.MemoryLimitMegabytes) is drawn again still
@@ -647,6 +647,30 @@ namespace Sanakan.Services
             }
         }
 
+        // the pill of a recent title centred at y, starting or (alignRight) ending at x; returns its width
+        private float LpDonePill(Image image, ProfileRecentTitle title, string accent, float fontSize, float height, float pad, float x, float y, bool alignRight)
+        {
+            var doneFont = GetOrCreateFont(_latoBold, fontSize);
+            var totalFont = GetOrCreateFont(_latoRegular, fontSize);
+            var leftWidth = TextWidth(title.Done, doneFont) + 2 * pad;
+            var rightWidth = title.Total == null ? 0 : TextWidth(title.Total, totalFont) + 2 * pad;
+            if (alignRight)
+                x -= leftWidth + rightWidth;
+
+            var (left, right) = GetSplitPillPaths(x, y - height / 2, height, leftWidth, rightWidth);
+            LpPaint(image, p =>
+            {
+                if (right != null)
+                    p.Fill(Brushes.Solid(GetOrCreateColor(SiteStatsPillTotal)), right);
+                p.Fill(Brushes.Solid(GetOrCreateColor(accent + SiteStatsPillAlpha)), left);
+            });
+
+            LpWrite(image, title.Done, doneFont, LpText, x + pad, y);
+            if (title.Total != null)
+                LpWrite(image, title.Total, totalFont, LpDim, x + leftWidth + pad, y);
+            return leftWidth + rightWidth;
+        }
+
         private async Task DrawListPanelAsync(Image image, ProfileLayout layout, ListPanelLayer list, ProfileListStats stats, string accent)
         {
             const int w = ProfileCatalog.ListWidth;
@@ -703,12 +727,10 @@ namespace Sanakan.Services
                 if (recent.Count > 0)
                 {
                     var r = recent[0];
-                    var progress = r.Progress ?? "";
-                    var pw = TextWidth(progress, GetOrCreateFont(_latoRegular, 12));
+                    var pw = LpDonePill(image, r, accent, 11, 16, 6, x + w - 14, cy + 8, true);
                     IconClock(image, x + 20, cy + 8, accentColor);
                     var titleFont = GetOrCreateFont(_latoBold, 13);
                     LpWrite(image, TrimSiteStatsText(r.Title, titleFont, w - 58 - pw), titleFont, LpText, x + 32, cy + 8);
-                    LpWrite(image, progress, GetOrCreateFont(_latoRegular, 12), LpDim, x + w - 14, cy + 8, HorizontalAlignment.Right);
                 }
                 else if (list.Shows(ListPanelLayer.LegendRow))
                 {
@@ -758,7 +780,7 @@ namespace Sanakan.Services
 
                     var titleFont = GetOrCreateFont(_latoBold, 13);
                     LpWrite(image, TrimSiteStatsText(r.Title, titleFont, w - 128), titleFont, LpText, x + 48, ry + 8);
-                    LpWrite(image, r.Progress ?? "", GetOrCreateFont(_latoRegular, 11), LpDim, x + 48, ry + 21);
+                    LpDonePill(image, r, accent, 10, 14, 5, x + 48, ry + 21, false);
                     if (r.Ratio.HasValue)
                     {
                         var ratio = Math.Clamp(r.Ratio.Value, 0, 1);

@@ -11,7 +11,11 @@ namespace Sanakan.Services.Profiles
     public class ProfileRecentTitle
     {
         public string Title { get; set; }
-        public string Progress { get; set; }
+        // the watched episodes or read chapters, e.g. "3–12"
+        public string Done { get; set; }
+        // episodes or chapters of the whole series, null when unknown
+        public string Total { get; set; }
+        public string Progress => $"{Done} / {Total ?? "?"}";
         public double? Ratio { get; set; }
         public string CoverUrl { get; set; }
     }

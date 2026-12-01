@@ -12,6 +12,8 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Drawing.Processing;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
+using BooleanOperation = SixLabors.ImageSharp.Drawing.BooleanOperation;
+using ClipPathExtensions = SixLabors.ImageSharp.Drawing.ClipPathExtensions;
 using EllipsePolygon = SixLabors.ImageSharp.Drawing.EllipsePolygon;
 using IPath = SixLabors.ImageSharp.Drawing.IPath;
 using LinearLineSegment = SixLabors.ImageSharp.Drawing.LinearLineSegment;
@@ -40,13 +42,15 @@ namespace Sanakan.Services
         private const string SiteStatsTextDim = "#C4BFCE";
         private const string SiteStatsLine = "#34303F";
         private const string SiteStatsTrack = "#2A2733";
+        private const string SiteStatsPillTotal = "#3A3546";
+        private const string SiteStatsPillAlpha = "70";
 
         // order matches ISeriesStatus: in progress, completed, skipped, on hold, dropped, in plan
         private static readonly string[] SiteStatsStatusColors = { "#56B4E9", SiteStatsCompleted, "#94A3B8", "#E9B44C", "#E76F68", "#A78BFA" };
         private static readonly string[] SiteStatsAnimeLabels = { "Oglądam:", "Obejrzane:", "Pomijam:", "Wstrzymane:", "Porzucone:", "Planuję:" };
         private static readonly string[] SiteStatsMangaLabels = { "Czytam:", "Przeczytane:", "Pomijam:", "Wstrzymane:", "Porzucone:", "Planuję:" };
 
-        private record SiteStatsEntry(ulong TitleId, string Title, string Progress, double? Ratio, string CoverUrl);
+        private record SiteStatsEntry(ulong TitleId, string Title, string Done, string Total, double? Ratio, string CoverUrl);
 
         private record SiteStatsPanel(string Title, bool Manga, ISeriesStatus Status, (string Value, string Label)[] Summary,
             string[] StatusLabels, string ListTitle, string EmptyList, List<SiteStatsEntry> Entries, Image[] Covers)
@@ -83,15 +87,15 @@ namespace Sanakan.Services
             => entries.GroupBy(x => x.TitleId != 0 ? x.TitleId.ToString() : x.Title).Select(x => x.First()).Take(SiteStatsListRows).ToList();
 
         private static SiteStatsEntry ToSiteStatsEntry(ILastWatched x)
-            => new(x.TitleId, x.AnimeTitle, FormatSiteStatsProgress(x.EpisodeFrom, x.EpisodeNo, x.EpisodesCnt, false),
+            => new(x.TitleId, x.AnimeTitle, FormatSiteStatsDone(x.EpisodeFrom, x.EpisodeNo, false), x.EpisodesCnt > 0 ? x.EpisodesCnt.ToString() : null,
                 x.EpisodesCnt > 0 ? (double)x.EpisodeNo / x.EpisodesCnt : null, x.AnimeCoverUrl);
 
         private static SiteStatsEntry ToSiteStatsEntry(ILastReaded x, bool decimalComma)
-            => new(x.TitleId, x.MangaTitle, FormatSiteStatsProgress(x.ChapterFrom, x.ChapterNo, x.ChaptersCnt, decimalComma),
+            => new(x.TitleId, x.MangaTitle, FormatSiteStatsDone(x.ChapterFrom, x.ChapterNo, decimalComma), x.ChaptersCnt > 0 ? x.ChaptersCnt.ToString() : null,
                 x.ChaptersCnt > 0 ? (double)x.ChapterNo / x.ChaptersCnt : null, x.MangaCoverUrl);
 
-        // "3–12 / 28" for a range, "12 / 28" for a single episode or chapter
-        private static string FormatSiteStatsProgress(decimal from, decimal to, long count, bool decimalComma)
+        // "3–12" for a range, "12" for a single episode or chapter
+        private static string FormatSiteStatsDone(decimal from, decimal to, bool decimalComma)
         {
             string Number(decimal value)
             {
@@ -99,8 +103,41 @@ namespace Sanakan.Services
                 return decimalComma ? text.Replace('.', ',') : text;
             }
 
-            var done = from > 0 && from < to ? $"{Number(from)}–{Number(to)}" : Number(to);
-            return $"{done} / {(count > 0 ? count.ToString() : "?")}";
+            return from > 0 && from < to ? $"{Number(from)}–{Number(to)}" : Number(to);
+        }
+
+        // a pill split by a slanted seam: what was watched or read on the left, the length of the series on the right
+        private static (IPath Left, IPath Right) GetSplitPillPaths(float x, float y, float height, float leftWidth, float rightWidth)
+        {
+            var pill = GetRoundedRectPath(x, y, leftWidth + rightWidth, height, height / 2);
+            if (rightWidth <= 0)
+                return (pill, null);
+
+            float seam = x + leftWidth, slant = height * 0.22f, top = y - 1, bottom = y + height + 1, end = x + leftWidth + rightWidth + 1;
+            var left = new Polygon(new LinearLineSegment(new PointF(x - 1, top), new PointF(seam + slant, top), new PointF(seam - slant, bottom), new PointF(x - 1, bottom)));
+            var right = new Polygon(new LinearLineSegment(new PointF(seam + slant, top), new PointF(end, top), new PointF(end, bottom), new PointF(seam - slant, bottom)));
+            return (ClipPathExtensions.Clip(pill, BooleanOperation.Intersection, left), ClipPathExtensions.Clip(pill, BooleanOperation.Intersection, right));
+        }
+
+        private void DrawSiteStatsDonePill(Image image, SiteStatsEntry entry, float x, float y)
+        {
+            const float pad = 9, height = 24;
+            var doneFont = GetOrCreateFont(_latoBold, 17);
+            var totalFont = GetOrCreateFont(_latoRegular, 17);
+            var leftWidth = TextMeasurer.MeasureAdvance(entry.Done, new TextOptions(doneFont)).Width + 2 * pad;
+            var rightWidth = entry.Total == null ? 0 : TextMeasurer.MeasureAdvance(entry.Total, new TextOptions(totalFont)).Width + 2 * pad;
+
+            var (left, right) = GetSplitPillPaths(x, y - height / 2, height, leftWidth, rightWidth);
+            image.Mutate(c => c.Paint(p =>
+            {
+                if (right != null)
+                    p.Fill(Brushes.Solid(GetOrCreateColor(SiteStatsPillTotal)), right);
+                p.Fill(Brushes.Solid(GetOrCreateColor(SiteStatsAccent + SiteStatsPillAlpha)), left);
+            }));
+
+            DrawSiteStatsText(image, entry.Done, doneFont, SiteStatsTextBright, x + pad, y);
+            if (entry.Total != null)
+                DrawSiteStatsText(image, entry.Total, totalFont, SiteStatsTextDim, x + leftWidth + pad, y);
         }
 
         private static IPath GetRoundedRectPath(float x, float y, float width, float height, float radius)
@@ -457,7 +494,6 @@ namespace Sanakan.Services
 
             const int progressWidth = 90;
             var titleFont = GetOrCreateFont(_latoBold, 21);
-            var progressFont = GetOrCreateFont(_latoRegular, 19);
             var rowLine = GetOrCreateColor(SiteStatsTrack);
             for (int i = 0; i < data.Entries.Count; i++)
             {
@@ -474,7 +510,7 @@ namespace Sanakan.Services
                 }
 
                 DrawSiteStatsText(image, TrimSiteStatsText(entry.Title, titleFont, w - 108), titleFont, SiteStatsTextBright, px + 86, top + 19);
-                DrawSiteStatsText(image, entry.Progress, progressFont, SiteStatsTextDim, px + 86, top + 43);
+                DrawSiteStatsDonePill(image, entry, px + 86, top + 43);
 
                 if (entry.Ratio.HasValue)
                     DrawSiteStatsProgress(image, entry.Ratio.Value, px + w - 22 - progressWidth, top + 41, progressWidth);

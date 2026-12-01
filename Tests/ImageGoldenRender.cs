@@ -241,10 +241,10 @@ namespace Artifacts
             var layeredUser = NewUser(ProfileType.Stats, ProfileSettings.Default, AvatarBorder.Base);
             var layeredCards = layeredUser.GameDeck.Cards.ToList();
             var movingCard = cards.First(x => x.name == "animated").card;
-            ProfileListStats ListOf(ulong[] statuses, string total, string units, string time, string mean, params (string Title, string Progress, double? Ratio, string Cover)[] recent) => new ProfileListStats
+            ProfileListStats ListOf(ulong[] statuses, string total, string units, string time, string mean, params (string Title, string Done, string Total, double? Ratio, string Cover)[] recent) => new ProfileListStats
             {
                 Statuses = statuses, Total = total, Units = units, Time = time, Mean = mean,
-                Recent = recent.Select(r => new ProfileRecentTitle { Title = r.Title, Progress = r.Progress, Ratio = r.Ratio, CoverUrl = r.Cover }).ToList(),
+                Recent = recent.Select(r => new ProfileRecentTitle { Title = r.Title, Done = r.Done, Total = r.Total, Ratio = r.Ratio, CoverUrl = r.Cover }).ToList(),
             };
             var layeredImages = new Dictionary<long, string> { [1] = U("bg.jpg"), [2] = U("stats.png"), [3] = U("overlay.png"), [4] = U("overlaypro.png") };
             var layeredData = new ProfileRenderData
@@ -256,8 +256,8 @@ namespace Artifacts
                 Waifu = layeredCards[0], Gallery = layeredCards.Take(12).ToList(),
                 Card = id => id == movingCard.Id ? movingCard : layeredCards.FirstOrDefault(x => x.Id == id),
                 Anime = ListOf(new ulong[] { 12, 340, 3, 9, 7, 120 }, "491", "9 876", "105 dni", "7,42",
-                    ("Pierwsze anime o bardzo długim tytule", "5 / 12", 5 / 12d, U("cover1.jpg")), ("Drugie", "100 / ?", null, U("cover2.png")), ("Trzecie", "1 / 1", 1d, U("missing.jpg"))),
-                Manga = ListOf(new ulong[] { 4, 77, 0, 1, 2, 31 }, "115", "4 321", "33 dni", "8,10", ("Manga pierwsza", "12.5 / 40", 12.5 / 40, U("cover2.png"))),
+                    ("Pierwsze anime o bardzo długim tytule", "1–5", "12", 5 / 12d, U("cover1.jpg")), ("Drugie", "100", null, null, U("cover2.png")), ("Trzecie", "1", "1", 1d, U("missing.jpg"))),
+                Manga = ListOf(new ulong[] { 4, 77, 0, 1, 2, 31 }, "115", "4 321", "33 dni", "8,10", ("Manga pierwsza", "12,5", "40", 12.5 / 40, U("cover2.png"))),
                 ImagePath = id => layeredImages.TryGetValue(id, out var path) ? path : null,
             };
             foreach (var preset in ProfileCatalog.Presets)

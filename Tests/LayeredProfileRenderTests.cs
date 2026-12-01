@@ -55,7 +55,7 @@ namespace Artifacts
             var list = new ProfileListStats
             {
                 Statuses = new ulong[] { 12, 340, 3, 9, 7, 120 }, Total = "491", Units = "9 876", Time = "105 dni", Mean = "7,42",
-                Recent = new List<ProfileRecentTitle> { new ProfileRecentTitle { Title = "Kroniki Pustego Nieba", Progress = "5 / 12", Ratio = 5 / 12d } },
+                Recent = new List<ProfileRecentTitle> { new ProfileRecentTitle { Title = "Kroniki Pustego Nieba", Done = "5", Total = "12", Ratio = 5 / 12d } },
             };
             return new ProfileRenderData
             {

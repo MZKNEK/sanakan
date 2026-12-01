@@ -364,6 +364,8 @@ namespace Artifacts
                 new Sanakan.ShindenCompat.Models.Entities.LastWatched { TitleId = 1, AnimeTitle = "A", EpisodeFrom = 3, EpisodeNo = 12, EpisodesCnt = 28 },
             });
             Assert.Equal(new[] { "13–15 / 28", "4 / ?" }, anime.Recent.Select(x => x.Progress));
+            Assert.Equal(("13–15", "28"), (anime.Recent[0].Done, anime.Recent[0].Total));
+            Assert.Null(anime.Recent[1].Total);
             Assert.Equal(15 / 28.0, anime.Recent[0].Ratio);
 
             var manga = Sanakan.Services.ImageProcessing.ToProfileManga(stats, new[]
