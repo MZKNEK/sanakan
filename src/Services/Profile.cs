@@ -439,10 +439,10 @@ namespace Sanakan.Services
             {
                 var info = FromShindenAsync("user", async () => { var r = await _shClient.User.GetAsync(botUser.Shinden); return r.IsSuccessStatusCode() ? r.Body : null; });
                 var lastWatched = wantsRecent.Any(x => !x.Manga)
-                    ? FromShindenAsync("last watched", async () => { var r = await _shClient.User.GetLastWatchedAsync(botUser.Shinden, 50); return r.IsSuccessStatusCode() ? r.Body : null; })
+                    ? FromShindenAsync("last watched", async () => { var r = await _shClient.User.GetLastWatchedRangesAsync(botUser.Shinden); return r.IsSuccessStatusCode() ? r.Body : null; })
                     : Task.FromResult<List<ShindenCompat.Models.ILastWatched>>(null);
                 var lastRead = wantsRecent.Any(x => x.Manga)
-                    ? FromShindenAsync("last read", async () => { var r = await _shClient.User.GetLastReadedAsync(botUser.Shinden, 50); return r.IsSuccessStatusCode() ? r.Body : null; })
+                    ? FromShindenAsync("last read", async () => { var r = await _shClient.User.GetLastReadRangesAsync(botUser.Shinden); return r.IsSuccessStatusCode() ? r.Body : null; })
                     : Task.FromResult<List<ShindenCompat.Models.ILastReaded>>(null);
                 await Task.WhenAll(info, lastWatched, lastRead);
                 (shinden, watched, read) = (await info, await lastWatched, await lastRead);

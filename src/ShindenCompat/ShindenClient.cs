@@ -201,6 +201,15 @@ namespace Sanakan.ShindenCompat
 
             public async Task<Response<List<ILastReaded>>> GetLastReadedAsync(ulong userId, uint limit = 5)
                 => Wrap(await _api.Users.LastReadAsync(userId, limit).ConfigureAwait(false), x => x.Select(e => e.ToModel()).ToList());
+
+            // a title shows up once per uninterrupted run, so it repeats when the player switched between titles
+            public const uint RecentRangesLimit = 10;
+
+            public async Task<Response<List<ILastWatched>>> GetLastWatchedRangesAsync(ulong userId, uint limit = RecentRangesLimit)
+                => Wrap(await _api.Users.LastWatchedRangesAsync(userId, limit).ConfigureAwait(false), x => x.Select(e => e.ToModel()).ToList());
+
+            public async Task<Response<List<ILastReaded>>> GetLastReadRangesAsync(ulong userId, uint limit = RecentRangesLimit)
+                => Wrap(await _api.Users.LastReadRangesAsync(userId, limit).ConfigureAwait(false), x => x.Select(e => e.ToModel()).ToList());
         }
 
         public class ExperimentalModule

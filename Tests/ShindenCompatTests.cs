@@ -306,11 +306,71 @@ namespace Artifacts
             Assert.Equal("Code Geass: 3/25", watched.ToString());
             Assert.Equal("http://cdn.shinden.eu/cdn1/images/genuine/777.jpg", watched.AnimeCoverUrl);
 
-            Respond(@"[ { ""title_id"": ""5"", ""chapter_id"": ""9"", ""chapter_no"": ""12"", ""chapters"": ""200"", ""title"": ""Solo"" } ]");
+            Respond(@"[ { ""title_id"": ""5"", ""chapter_id"": ""9"", ""chapter_no"": ""12"", ""chapters"": ""200"", ""title"": ""Solo"", ""cover_artifact_id"": ""888"" } ]");
             var read = (await Create().User.GetLastReadedAsync(42)).Body.Single();
 
             Assert.Equal("/compat/php-api/user/42/last_read", _stub.Requests.Last().RequestUri.AbsolutePath);
             Assert.Equal("Solo: 12/200", read.ToString());
+            Assert.Equal("http://cdn.shinden.eu/cdn1/images/genuine/888.jpg", read.MangaCoverUrl);
+        }
+
+        [Fact]
+        public async Task HistoryRangesAreMapped()
+        {
+            Respond(@"[ { ""title_id"": ""100"", ""title"": ""Code Geass"", ""episodes"": ""25"", ""episode_from"": ""3"", ""episode_to"": ""12"",
+                ""views_cnt"": ""10"", ""viewed_from"": ""1764300000"", ""viewed_to"": ""1764380000"", ""cover_artifact_id"": ""777"" } ]");
+            var watched = (await Create().User.GetLastWatchedRangesAsync(42)).Body.Single();
+
+            Assert.Equal("/compat/php-api/user/42/last_view", _stub.Requests.Last().RequestUri.AbsolutePath);
+            Assert.Contains("mode=ranges", _stub.Requests.Last().RequestUri.Query);
+            Assert.Contains("limit=10", _stub.Requests.Last().RequestUri.Query);
+            Assert.Equal((3, 12, 25), (watched.EpisodeFrom, watched.EpisodeNo, watched.EpisodesCnt));
+            Assert.Equal("http://cdn.shinden.eu/cdn1/images/genuine/777.jpg", watched.AnimeCoverUrl);
+
+            Respond(@"[ { ""title_id"": ""5"", ""title"": ""Solo"", ""chapters"": null, ""chapter_from"": ""12.5"", ""chapter_to"": ""20"",
+                ""views_cnt"": ""8"", ""viewed_from"": ""1764300000"", ""viewed_to"": ""1764380000"", ""cover_artifact_id"": ""888"" } ]");
+            var read = (await Create().User.GetLastReadRangesAsync(42)).Body.Single();
+
+            Assert.Equal("/compat/php-api/user/42/last_read", _stub.Requests.Last().RequestUri.AbsolutePath);
+            Assert.Contains("mode=ranges", _stub.Requests.Last().RequestUri.Query);
+            Assert.Equal((12.5m, 20m, 0L), (read.ChapterFrom, read.ChapterNo, read.ChaptersCnt));
+            Assert.Equal("http://cdn.shinden.eu/cdn1/images/genuine/888.jpg", read.MangaCoverUrl);
+        }
+
+        [Fact]
+        public async Task HistoryRangesFallBackToPlainRows()
+        {
+            Respond(@"[ { ""title_id"": ""100"", ""episode_id"": ""8"", ""episode_no"": ""3"", ""episodes"": ""25"", ""title"": ""Code Geass"" } ]");
+            var watched = (await Create().User.GetLastWatchedRangesAsync(42)).Body.Single();
+            Assert.Equal((3, 3, 25), (watched.EpisodeFrom, watched.EpisodeNo, watched.EpisodesCnt));
+
+            Respond(@"[ { ""title_id"": ""5"", ""chapter_id"": ""9"", ""chapter_no"": ""12.5"", ""chapters"": ""200"", ""title"": ""Solo"" } ]");
+            var read = (await Create().User.GetLastReadRangesAsync(42)).Body.Single();
+            Assert.Equal((12.5m, 12.5m, 200L), (read.ChapterFrom, read.ChapterNo, read.ChaptersCnt));
+        }
+
+        [Fact]
+        public void RecentProgressShowsRanges()
+        {
+            var stats = new Sanakan.ShindenCompat.Models.Entities.ListStats
+            {
+                AnimeStatus = new Sanakan.ShindenCompat.Models.Entities.SeriesStatus(),
+                MangaStatus = new Sanakan.ShindenCompat.Models.Entities.SeriesStatus(),
+            };
+            var anime = Sanakan.Services.ImageProcessing.ToProfileAnime(stats, new[]
+            {
+                new Sanakan.ShindenCompat.Models.Entities.LastWatched { TitleId = 1, AnimeTitle = "A", EpisodeFrom = 13, EpisodeNo = 15, EpisodesCnt = 28 },
+                new Sanakan.ShindenCompat.Models.Entities.LastWatched { TitleId = 2, AnimeTitle = "B", EpisodeFrom = 4, EpisodeNo = 4 },
+                new Sanakan.ShindenCompat.Models.Entities.LastWatched { TitleId = 1, AnimeTitle = "A", EpisodeFrom = 3, EpisodeNo = 12, EpisodesCnt = 28 },
+            });
+            Assert.Equal(new[] { "13–15 / 28", "4 / ?" }, anime.Recent.Select(x => x.Progress));
+            Assert.Equal(15 / 28.0, anime.Recent[0].Ratio);
+
+            var manga = Sanakan.Services.ImageProcessing.ToProfileManga(stats, new[]
+            {
+                new Sanakan.ShindenCompat.Models.Entities.LastReaded { TitleId = 5, MangaTitle = "Solo", ChapterFrom = 12.5m, ChapterNo = 20, ChaptersCnt = 200 },
+            });
+            Assert.Equal("12,5–20 / 200", manga.Recent.Single().Progress);
         }
 
         [Fact]

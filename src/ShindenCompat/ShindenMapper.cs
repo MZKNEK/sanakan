@@ -242,6 +242,7 @@ namespace Sanakan.ShindenCompat
         {
             TitleId = anime.TitleId,
             CoverId = anime.ULong("cover_artifact_id") ?? 0,
+            EpisodeFrom = anime.EpisodeNumber ?? 0,
             EpisodeNo = anime.EpisodeNumber ?? 0,
             EpisodesCnt = anime.EpisodesCount ?? 0,
             AnimeTitle = anime.Title,
@@ -250,11 +251,41 @@ namespace Sanakan.ShindenCompat
         public static ILastReaded ToModel(this Remote.LastRead manga) => new LastReaded
         {
             TitleId = manga.TitleId,
-            CoverId = manga.ULong("cover_artifact_id") ?? 0,
+            CoverId = manga.CoverId ?? 0,
+            ChapterFrom = manga.ChapterNumber ?? 0,
             ChapterNo = manga.ChapterNumber ?? 0,
             ChaptersCnt = manga.Long("chapters") ?? 0,
             MangaTitle = manga.Title,
         };
+
+        // without the new API token the API ignores the mode and sends plain rows, a row is then a range of one episode
+        public static ILastWatched ToModel(this Remote.WatchedRange range)
+        {
+            var to = range.EpisodeTo ?? range.Long("episode_no") ?? 0;
+            return new LastWatched
+            {
+                TitleId = range.TitleId,
+                CoverId = range.CoverId ?? 0,
+                EpisodeFrom = range.EpisodeFrom ?? to,
+                EpisodeNo = to,
+                EpisodesCnt = range.EpisodesCount ?? 0,
+                AnimeTitle = range.Title,
+            };
+        }
+
+        public static ILastReaded ToModel(this Remote.ReadRange range)
+        {
+            var to = range.ChapterTo ?? range.Decimal("chapter_no") ?? 0;
+            return new LastReaded
+            {
+                TitleId = range.TitleId,
+                CoverId = range.CoverId ?? 0,
+                ChapterFrom = range.ChapterFrom ?? to,
+                ChapterNo = to,
+                ChaptersCnt = range.ChaptersCount ?? 0,
+                MangaTitle = range.Title,
+            };
+        }
 
         private static string Str(this Remote.PhpRow row, string key)
             => row.AdditionalData != null && row.AdditionalData.TryGetValue(key, out var value) ? AsString(value) : null;
@@ -271,6 +302,9 @@ namespace Sanakan.ShindenCompat
 
         private static long? Long(this Remote.PhpRow row, string key)
             => long.TryParse(row.Str(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+        private static decimal? Decimal(this Remote.PhpRow row, string key)
+            => decimal.TryParse(row.Str(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
 
         private static double? Double(this Remote.PhpRow row, string key)
             => double.TryParse(row.Str(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;

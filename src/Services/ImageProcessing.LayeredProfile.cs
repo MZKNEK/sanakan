@@ -121,8 +121,7 @@ namespace Sanakan.Services
                 return null;
 
             return ToProfileList(status, stats.EpisodesCount ?? 0, stats.AnimeTime, stats.AnimeMeanScore?.Rating,
-                (watched ?? Enumerable.Empty<ShindenCompat.Models.ILastWatched>()).Select(x => new SiteStatsEntry(x.TitleId, x.AnimeTitle,
-                    $"{x.EpisodeNo} / {(x.EpisodesCnt > 0 ? x.EpisodesCnt.ToString() : "?")}", x.EpisodesCnt > 0 ? (double)x.EpisodeNo / x.EpisodesCnt : null, x.AnimeCoverUrl)));
+                (watched ?? Enumerable.Empty<ShindenCompat.Models.ILastWatched>()).Select(ToSiteStatsEntry));
         }
 
         public static ProfileListStats ToProfileManga(ShindenCompat.Models.IListStats stats, IEnumerable<ShindenCompat.Models.ILastReaded> read)
@@ -132,9 +131,7 @@ namespace Sanakan.Services
                 return null;
 
             return ToProfileList(status, stats.ChaptersCount ?? 0, stats.MangaTime, stats.MangaMeanScore?.Rating,
-                (read ?? Enumerable.Empty<ShindenCompat.Models.ILastReaded>()).Select(x => new SiteStatsEntry(x.TitleId, x.MangaTitle,
-                    $"{x.ChapterNo.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',')} / {(x.ChaptersCnt > 0 ? x.ChaptersCnt.ToString() : "?")}",
-                    x.ChaptersCnt > 0 ? (double)x.ChapterNo / x.ChaptersCnt : null, x.MangaCoverUrl)));
+                (read ?? Enumerable.Empty<ShindenCompat.Models.ILastReaded>()).Select(x => ToSiteStatsEntry(x, true)));
         }
 
         private static ProfileListStats ToProfileList(ShindenCompat.Models.ISeriesStatus status, ulong units, ShindenCompat.Models.IDedicatedTime time, double? rating, IEnumerable<SiteStatsEntry> recent)

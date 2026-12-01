@@ -205,6 +205,7 @@ namespace Sanakan.ShindenCompat.Models
     public interface ILastWatched
     {
         ulong TitleId { get; }
+        long EpisodeFrom { get; }
         long EpisodeNo { get; }
         long EpisodesCnt { get; }
         string AnimeTitle { get; }
@@ -214,6 +215,7 @@ namespace Sanakan.ShindenCompat.Models
     public interface ILastReaded
     {
         ulong TitleId { get; }
+        decimal ChapterFrom { get; }
         decimal ChapterNo { get; }
         long ChaptersCnt { get; }
         string MangaTitle { get; }

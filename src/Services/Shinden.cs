@@ -507,7 +507,7 @@ namespace Sanakan.Services
             List<ILastWatched> lw = null;
             try
             {
-                var response = await _shClient.User.GetLastWatchedAsync(shindenId, 50);
+                var response = await _shClient.User.GetLastWatchedRangesAsync(shindenId);
                 if (response.IsSuccessStatusCode()) lw = response.Body;
             }
             catch (Exception ex)
@@ -522,7 +522,7 @@ namespace Sanakan.Services
             List<ILastReaded> lr = null;
             try
             {
-                var response = await _shClient.User.GetLastReadedAsync(shindenId, 50);
+                var response = await _shClient.User.GetLastReadRangesAsync(shindenId);
                 if (response.IsSuccessStatusCode()) lr = response.Body;
             }
             catch (Exception ex)

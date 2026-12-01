@@ -40,6 +40,7 @@ namespace Artifacts
         private sealed class Watched : ILastWatched
         {
             public ulong TitleId { get; set; }
+            public long EpisodeFrom { get; set; }
             public long EpisodeNo { get; set; }
             public long EpisodesCnt { get; set; }
             public string AnimeTitle { get; set; }
@@ -49,6 +50,7 @@ namespace Artifacts
         private sealed class Readed : ILastReaded
         {
             public ulong TitleId { get; set; }
+            public decimal ChapterFrom { get; set; }
             public decimal ChapterNo { get; set; }
             public long ChaptersCnt { get; set; }
             public string MangaTitle { get; set; }

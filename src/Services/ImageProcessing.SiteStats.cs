@@ -78,9 +78,30 @@ namespace Sanakan.Services
             return $"{minutes.Value / 60} h";
         }
 
-        // Shinden lists every episode/chapter separately, only the newest entry of each title is shown
+        // a title comes back in another range after a break for a different one, only its newest range is shown
         private static List<SiteStatsEntry> GetSiteStatsUniqueEntries(IEnumerable<SiteStatsEntry> entries)
             => entries.GroupBy(x => x.TitleId != 0 ? x.TitleId.ToString() : x.Title).Select(x => x.First()).Take(SiteStatsListRows).ToList();
+
+        private static SiteStatsEntry ToSiteStatsEntry(ILastWatched x)
+            => new(x.TitleId, x.AnimeTitle, FormatSiteStatsProgress(x.EpisodeFrom, x.EpisodeNo, x.EpisodesCnt, false),
+                x.EpisodesCnt > 0 ? (double)x.EpisodeNo / x.EpisodesCnt : null, x.AnimeCoverUrl);
+
+        private static SiteStatsEntry ToSiteStatsEntry(ILastReaded x, bool decimalComma)
+            => new(x.TitleId, x.MangaTitle, FormatSiteStatsProgress(x.ChapterFrom, x.ChapterNo, x.ChaptersCnt, decimalComma),
+                x.ChaptersCnt > 0 ? (double)x.ChapterNo / x.ChaptersCnt : null, x.MangaCoverUrl);
+
+        // "3–12 / 28" for a range, "12 / 28" for a single episode or chapter
+        private static string FormatSiteStatsProgress(decimal from, decimal to, long count, bool decimalComma)
+        {
+            string Number(decimal value)
+            {
+                var text = value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                return decimalComma ? text.Replace('.', ',') : text;
+            }
+
+            var done = from > 0 && from < to ? $"{Number(from)}–{Number(to)}" : Number(to);
+            return $"{done} / {(count > 0 ? count.ToString() : "?")}";
+        }
 
         private static IPath GetRoundedRectPath(float x, float y, float width, float height, float radius)
         {
@@ -544,13 +565,8 @@ namespace Sanakan.Services
             if (color == Discord.Color.Default)
                 color = Discord.Color.DarkerGrey;
 
-            var watched = GetSiteStatsUniqueEntries((lastWatch ?? new List<ILastWatched>()).Select(x => new SiteStatsEntry(x.TitleId, x.AnimeTitle,
-                $"{x.EpisodeNo} / {(x.EpisodesCnt > 0 ? x.EpisodesCnt.ToString() : "?")}",
-                x.EpisodesCnt > 0 ? (double)x.EpisodeNo / x.EpisodesCnt : null, x.AnimeCoverUrl)));
-
-            var readed = GetSiteStatsUniqueEntries((lastRead ?? new List<ILastReaded>()).Select(x => new SiteStatsEntry(x.TitleId, x.MangaTitle,
-                $"{x.ChapterNo.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} / {(x.ChaptersCnt > 0 ? x.ChaptersCnt.ToString() : "?")}",
-                x.ChaptersCnt > 0 ? (double)x.ChapterNo / x.ChaptersCnt : null, x.MangaCoverUrl)));
+            var watched = GetSiteStatsUniqueEntries((lastWatch ?? new List<ILastWatched>()).Select(ToSiteStatsEntry));
+            var readed = GetSiteStatsUniqueEntries((lastRead ?? new List<ILastReaded>()).Select(x => ToSiteStatsEntry(x, false)));
 
             var coverSize = new Size(50, 50);
             var avatarTask = GetSiteStatsImageAsync(shindenInfo?.AvatarUrl, new Size(76, 76), 10, false);
