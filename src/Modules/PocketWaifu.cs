@@ -4053,25 +4053,7 @@ namespace Sanakan.Modules
                 }
 
                 var oldName = thisCard.Expedition;
-                var message = _waifu.EndExpedition(botUser, thisCard);
-                _ = thisCard.CalculateCardPower();
-
-                string action = "";
-                var trashTag = _tags.GetTag(Services.PocketWaifu.TagType.TrashBin);
-                if (botUser.GameDeck.EndOfExpeditionAction != ActionAfterExpedition.Nothing
-                    && _tags.HasTag(thisCard, trashTag)
-                    && !message.Contains("Utrata karty")
-                    && !thisCard.IsProtectedFromDiscarding(_tags))
-                {
-                    var receivedCt = thisCard.DestroyOrRelease(botUser, botUser.GameDeck.EndOfExpeditionAction == ActionAfterExpedition.Release, 0.14);
-                    var addMsg = receivedCt && botUser.GameDeck.EndOfExpeditionAction == ActionAfterExpedition.Release;
-
-                    action = addMsg ? $"\n\n{trashTag.Icon} Wykonano akcję: **{botUser.GameDeck.EndOfExpeditionAction.ToName()}** na karcie powracającej z wyprawy.\nWieść o twoim okrucieństwie się rozeszła."
-                        : $"\n\n{trashTag.Icon} Wykonano akcję: **{botUser.GameDeck.EndOfExpeditionAction.ToName()}** na karcie powracającej z wyprawy.";
-
-                    _waifu.DeleteCardImageIfExist(thisCard, false);
-                    botUser.GameDeck.Cards.Remove(thisCard);
-                }
+                var message = ReturnFromExpedition(botUser, thisCard);
 
                 botUser.MarkActivity(_time.Now());
 
@@ -4083,7 +4065,7 @@ namespace Sanakan.Modules
                 {
                     try
                     {
-                        await SafeReplyAsync("", embed: $"Karta {thisCard.GetString(false, false, true)} wróciła z {oldName.GetName("ej")} wyprawy!\n\n{message}{action}".ToEmbedMessage(EMType.Success).WithUser(Context.User).Build());
+                        await SafeReplyAsync("", embed: $"Karta {thisCard.GetString(false, false, true)} wróciła z {oldName.GetName("ej")} wyprawy!\n\n{message}".ToEmbedMessage(EMType.Success).WithUser(Context.User).Build());
                     }
                     catch (Exception ex)
                     {
@@ -4091,6 +4073,127 @@ namespace Sanakan.Modules
                     }
                 });
             }
+        }
+
+        public const int LazyCommentEvery = 5;
+
+        // {0} is the number of uses, {1} the number of cards returned this way
+        public static readonly string[] LazyComments =
+        {
+            "To już {0}. raz, kiedy nie chce ci się odbierać kart pojedynczo. Kanapa ma już kształt twojego ciała.",
+            "Karty wróciły same, bo wiedziały, że po nie nie przyjdziesz.",
+            "Gdyby lenistwo było dyscypliną olimpijską, nie chciałoby ci się pojechać po złoto.",
+            "{0} razy. Nawet leniwiec z zoo patrzy na ciebie z politowaniem.",
+            "Uwaga: wykryto krytyczny poziom lenistwa. Zalecana dawka: wstać po herbatę.",
+            "Karty przyniosły ci jeszcze kapcie, pilota i chipsy. Nie musisz dziękować, i tak by ci się nie chciało.",
+            "Witamy w Klubie Grubych Leni! Zebranie odwołane, nikomu nie chciało się przyjść.",
+            "Twoja waifu pyta, czy w ogóle wstajesz z łóżka. To było pytanie retoryczne.",
+            "Licznik kart odebranych hurtem: {1}. Hurtownia lenistwa pracuje pełną parą.",
+            "Naukowcy badają twój przypadek. Na razie nie chce im się napisać raportu – zaraziło się.",
+            "Gratulacje z okazji {0}. użycia! Miał być tort, ale nikomu nie chciało się go upiec.",
+            "Twoje karty zakładają związek zawodowy: „Same wracamy, same się nosimy”.",
+        };
+
+        [Command("jestem grubym leniem")]
+        [Summary("kończy wyprawy wszystkich kart, które już tracą siły")]
+        [Remarks(""), RequireWaifuFightChannel]
+        public async Task EndReadyExpeditionsAsync()
+        {
+            if (_session.SessionExist(Context.User, typeof(ExchangeSession)))
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} znajdujesz się obecnie w trakcie wymiany.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                var botUser = await db.GetUserOrCreateWithCardsAsync(Context.User.Id, _time);
+                await db.LoadCardsAsync(botUser.GameDeck, x => x.Expedition != CardExpedition.None);
+
+                var onExpedition = botUser.GameDeck.Cards.Where(x => x.Expedition != CardExpedition.None).OrderBy(x => x.Id).ToList();
+                if (onExpedition.Count < 1)
+                {
+                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie posiadasz kart znajdujących się na wyprawie.".ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
+
+                // readiness is fixed before any return, so it matches what the expedition status showed
+                var now = _time.Now();
+                var ready = onExpedition.Where(x => (now - x.ExpeditionDate).TotalMinutes >= _expedition.GetMaxPossibleLengthOfExpedition(botUser, x)).ToList();
+                if (ready.Count < 1)
+                {
+                    await SafeReplyAsync("", embed: $"{Context.User.Mention} żadna z twoich kart nie jest jeszcze gotowa do powrotu z wyprawy.".ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
+
+                var items = new Dictionary<string, int>();
+                var reports = new List<string>();
+                foreach (var card in ready)
+                {
+                    var oldName = card.Expedition;
+                    var message = ReturnFromExpedition(botUser, card, items);
+                    reports.Add($"{card.GetShortString()} wróciła z {oldName.GetName("ej")} wyprawy!\n{message.Trim()}");
+                }
+
+                var lazy = await db.LazyPlayers.FindAsync(botUser.Id);
+                if (lazy == null)
+                {
+                    lazy = new LazyPlayer { UserId = botUser.Id, FirstUse = now };
+                    db.LazyPlayers.Add(lazy);
+                }
+                lazy.Uses++;
+                lazy.CardsReturned += ready.Count;
+                lazy.LastUse = now;
+
+                botUser.MarkActivity(_time.Now());
+
+                await db.SaveChangesAsync();
+
+                QueryCache.ExpireTag(new string[] { CacheTags.User(botUser.Id) });
+
+                var left = onExpedition.Count - ready.Count;
+                var leftInfo = left > 0 ? $"\n\nJeszcze niegotowe, zostają na wyprawach: **{left}**." : "";
+                var comment = lazy.Uses % LazyCommentEvery == 0 ? $"*{string.Format(Services.Fun.GetOneRandomFrom(LazyComments), lazy.Uses, lazy.CardsReturned)}*\n\n" : "";
+                var itemsInfo = items.Count > 0 ? string.Join("\n", items.Select(x => $"+{x.Key} x{x.Value}")) : "nic";
+
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var embed = $"{comment}Z wypraw {Polish.Plural(ready.Count, "wróciła", "wróciły", "wróciło")} {Polish.Count(ready.Count, "karta", "karty", "kart")}:\n\n{string.Join("\n\n", reports)}{leftInfo}"
+                            .TrimToLength(4000).ToEmbedMessage(EMType.Success).WithUser(Context.User)
+                            .AddField("Łącznie zdobyte przedmioty", itemsInfo.TrimToLength(1024));
+                        await SafeReplyAsync("", embed: embed.Build());
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger?.LogError($"Waifu: lazy expedition return reply: {ex}");
+                    }
+                });
+            }
+        }
+
+        // ends the expedition and applies the chosen end of expedition action, returns the report
+        private string ReturnFromExpedition(User botUser, Card thisCard, Dictionary<string, int> collectedItems = null)
+        {
+            var message = _waifu.EndExpedition(botUser, thisCard, false, collectedItems);
+            _ = thisCard.CalculateCardPower();
+
+            var trashTag = _tags.GetTag(Services.PocketWaifu.TagType.TrashBin);
+            if (botUser.GameDeck.EndOfExpeditionAction == ActionAfterExpedition.Nothing
+                || !_tags.HasTag(thisCard, trashTag)
+                || message.Contains("Utrata karty")
+                || thisCard.IsProtectedFromDiscarding(_tags))
+                return message;
+
+            var receivedCt = thisCard.DestroyOrRelease(botUser, botUser.GameDeck.EndOfExpeditionAction == ActionAfterExpedition.Release, 0.14);
+            var addMsg = receivedCt && botUser.GameDeck.EndOfExpeditionAction == ActionAfterExpedition.Release;
+
+            _waifu.DeleteCardImageIfExist(thisCard, false);
+            botUser.GameDeck.Cards.Remove(thisCard);
+
+            return addMsg ? $"{message}\n\n{trashTag.Icon} Wykonano akcję: **{botUser.GameDeck.EndOfExpeditionAction.ToName()}** na karcie powracającej z wyprawy.\nWieść o twoim okrucieństwie się rozeszła."
+                : $"{message}\n\n{trashTag.Icon} Wykonano akcję: **{botUser.GameDeck.EndOfExpeditionAction.ToName()}** na karcie powracającej z wyprawy.";
         }
 
         [Command("wyprawa")]

@@ -2544,9 +2544,10 @@ namespace Sanakan.Services.PocketWaifu
             return cards.Where(x => x.GameDeck?.User != null && (!hideInactive || x.GameDeck.IsUserActive(now))).ToList();
         }
 
-        public string EndExpedition(User user, Card card, bool showStats = false)
+        // with collectedItems the drops are counted there and left out of the returned message
+        public string EndExpedition(User user, Card card, bool showStats = false, Dictionary<string, int> collectedItems = null)
         {
-            Dictionary<string, int> items = new Dictionary<string, int>();
+            Dictionary<string, int> items = collectedItems ?? new Dictionary<string, int>();
 
             var duration = _expedition.GetLengthOfExpedition(user, card);
             if (duration.CalcTime < 0 || duration.RealTime < 0)
@@ -2694,7 +2695,8 @@ namespace Sanakan.Services.PocketWaifu
                 }
             }
 
-            reward += string.Join("\n", items.Select(x => $"+{x.Key} x{x.Value}"));
+            if (collectedItems == null)
+                reward += string.Join("\n", items.Select(x => $"+{x.Key} x{x.Value}"));
 
             var fatigue = _expedition.GetFatigueFromExpedition(duration.RealTime, card);
 

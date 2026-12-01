@@ -57,6 +57,7 @@ public static class CommandCatalog
         ["linia"] = T(ChannelKind.Waifu, c => $"linia {c.Card} {(c.Random.Next(3) switch { 0 => "przód", 1 => "tył", _ => "auto" })}"),
         ["klatka"] = T(ChannelKind.Waifu, "klatka"),
         ["wyprawa status"] = T(ChannelKind.Fight, "wyprawa status"),
+        ["jestem grubym leniem"] = T(ChannelKind.Fight, "jestem grubym leniem"),
         ["karcianka"] = T(ChannelKind.Waifu, "karcianka"),
         ["harem"] = T(ChannelKind.Waifu, c => c.Random.Next(3) switch { 0 => "harem", 1 => "harem atak", _ => "harem tag Wymiana" }),
         ["życzenia filtr"] = T(ChannelKind.Waifu, c => $"życzenia filtr {c.OtherPlayer}"),

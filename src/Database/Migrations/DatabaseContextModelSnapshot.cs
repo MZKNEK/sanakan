@@ -1369,6 +1369,28 @@ namespace Sanakan.Database.Migrations
                     b.ToTable("Items");
                 });
 
+            modelBuilder.Entity("Sanakan.Database.Models.LazyPlayer", b =>
+                {
+                    b.Property<ulong>("UserId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<long>("CardsReturned")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("FirstUse")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("LastUse")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("Uses")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("LazyPlayers");
+                });
+
             modelBuilder.Entity("Sanakan.Database.Models.Management.LiftedPenalty", b =>
                 {
                     b.Property<ulong>("Id")
@@ -2239,6 +2261,15 @@ namespace Sanakan.Database.Migrations
                         .IsRequired();
 
                     b.Navigation("GameDeck");
+                });
+
+            modelBuilder.Entity("Sanakan.Database.Models.LazyPlayer", b =>
+                {
+                    b.HasOne("Sanakan.Database.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Sanakan.Database.Models.Management.OwnedRole", b =>

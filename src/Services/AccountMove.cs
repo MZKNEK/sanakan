@@ -55,6 +55,7 @@ namespace Sanakan.Services
             public List<ProfileUnlock> Unlocks { get; set; } = new();
             public List<ProfilePicture> Pictures { get; set; } = new();
             public List<PvpDefeat> Defeats { get; set; } = new();
+            public List<LazyPlayer> Lazy { get; set; } = new();
         }
 
         // the tables whose rows point at a user or a deck by a foreign key, all of them go into a backup
@@ -63,7 +64,7 @@ namespace Sanakan.Services
             typeof(UserStats), typeof(SlotMachineConfig), typeof(TimeStatus), typeof(GameDeck), typeof(UserApiKey),
             typeof(UserProfile), typeof(ProfileUnlock), typeof(ProfilePicture),
             typeof(Card), typeof(Item), typeof(BoosterPack), typeof(CardPvPStats), typeof(WishlistObject),
-            typeof(ExpContainer), typeof(Figure), typeof(Tag),
+            typeof(ExpContainer), typeof(Figure), typeof(Tag), typeof(LazyPlayer),
         };
 
         private static readonly JsonSerializerSettings JsonSettings = new() { ReferenceLoopHandling = ReferenceLoopHandling.Ignore };
@@ -204,6 +205,7 @@ namespace Sanakan.Services
                 Unlocks = await db.ProfileUnlocks.AsQueryable().AsNoTracking().Where(x => x.UserId == userId).ToListAsync(),
                 Pictures = await db.ProfilePictures.AsQueryable().AsNoTracking().Where(x => x.UserId == userId).ToListAsync(),
                 Defeats = await db.PvpDefeats.AsQueryable().AsNoTracking().Where(x => x.UserId == userId || x.AttackerId == userId).ToListAsync(),
+                Lazy = await db.LazyPlayers.AsQueryable().AsNoTracking().Where(x => x.UserId == userId).ToListAsync(),
             };
         }
 
@@ -287,6 +289,7 @@ namespace Sanakan.Services
             db.ProfileUnlocks.AddRange(backup.Unlocks);
             db.ProfilePictures.AddRange(backup.Pictures);
             db.PvpDefeats.AddRange(backup.Defeats);
+            db.LazyPlayers.AddRange(backup.Lazy ?? new());
 
             if (deck != null && !deck.WishlistIsPrivate && deck.Wishes != null)
                 await db.ChangeWishlistCountsAsync(deck.Wishes, 1);

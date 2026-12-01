@@ -94,6 +94,7 @@ namespace Sanakan.Database
         public DbSet<ProfileUnlock> ProfileUnlocks { get; set; }
         public DbSet<ProfilePicture> ProfilePictures { get; set; }
         public DbSet<AccountTransfer> AccountTransfers { get; set; }
+        public DbSet<LazyPlayer> LazyPlayers { get; set; }
 
         public const string PictureKindSql = "CASE WHEN CustomImage IS NULL THEN (CASE WHEN Image IS NULL THEN 0 ELSE 1 END) ELSE (CASE WHEN IsAnimatedImage THEN 3 ELSE 2 END) END";
         public const string CursedSql = "CASE WHEN Curse <> 0 THEN 1 ELSE 0 END";
@@ -616,6 +617,13 @@ namespace Sanakan.Database
             {
                 entity.HasKey(e => new { e.UserId, e.Feature });
                 entity.Property(e => e.Feature).HasMaxLength(64);
+                entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<LazyPlayer>(entity =>
+            {
+                entity.HasKey(e => e.UserId);
+                entity.Property(e => e.UserId).ValueGeneratedNever();
                 entity.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
             });
 

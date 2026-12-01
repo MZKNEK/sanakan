@@ -25,7 +25,7 @@ namespace Artifacts
         public static IEnumerable<object[]> MutatingCommands()
         {
             var names = new[] { "deck", "destroy", "release", "reset", "upgrade", "update", "sacrifice", "chest",
-                "exp", "item", "market", "black-market", "unleash", "lottery", "premium", "waifu", "transform", "expedition", "return" };
+                "exp", "item", "market", "black-market", "unleash", "lottery", "premium", "waifu", "transform", "expedition", "return", "lazy-return" };
             foreach (var name in names)
                 foreach (var participant in new[] { false, true })
                     yield return new object[] { name, participant };
@@ -52,6 +52,7 @@ namespace Artifacts
             "transform" => module.ChangeCardAsync(101),
             "expedition" => module.SendCardToExpeditionAsync(CardExpedition.NormalItemWithExp, 101),
             "return" => module.EndCardExpeditionAsync(101),
+            "lazy-return" => module.EndReadyExpeditionsAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(name))
         };
 
