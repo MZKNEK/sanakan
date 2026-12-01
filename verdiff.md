@@ -1,8 +1,12 @@
-# 1.5.1.8
+# 1.5.1.9
 
-Data: 2026-11-30
+Data: 2026-12-01
 
-- Zmieniono podpis „szaleńca” w statystykach ze strony, który teraz liczy tylko planowane tytuły, a pominięte już się do niego nie wliczają.
-- Dodano podpis „wybrednego” w statystykach ze strony dla osób, które pomijają co najmniej połowę tylu tytułów, ile zaczęły.
-- Dodano podpis „bezguścia” w statystykach ze strony dla osób ze średnią ocen powyżej 8 i podpis „krytyka” dla osób ze średnią poniżej 5.
-- Dodano podpis „wszystkożercy” w statystykach ze strony dla osób, które prawie niczego nie porzucają ani nie pomijają.
+- Dodano polecenie „jestem grubym leniem” dla tych, którym nie chce się nawet wpisać numeru karty: jednym ruchem kciuka odbiera z wypraw wszystkie karty, które już opadły z sił, a te, które jeszcze dają radę, zostawia w spokoju (w przeciwieństwie do ich właściciela, karty pracują).
+- Dodano zbiorczy raport z takiego odbioru: krótko o każdej karcie, a wszystkie zdobyte przedmioty zsumowane w jednym miejscu, żeby nie trzeba było się męczyć z liczeniem.
+- Dodano oficjalną Listę Grubych Leni, na którą bot skrzętnie wpisuje każdego, kto sięga po to polecenie, wraz z liczbą użyć i liczbą kart odebranych hurtem. Nie, nie da się z niej wypisać. Wypisywanie wymagałoby wysiłku.
+- Dodano złośliwe komentarze bota, które co piąte użycie przypominają leniuchowi, jak nisko upadł.
+
+## Techniczne
+
+- Lista leni jest przenoszona razem z kontem, więc zmiana konta nie wypiera hańby.
