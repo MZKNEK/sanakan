@@ -14,7 +14,7 @@ namespace Sanakan.Api.Models
         Atack, AtackDes, Defence, DefenceDes, Exp, ExpDes, Dere, DereDes, Picture, PictureDes, Relation, RelationDes,
         CardPower, CardPowerDes, WhoWantsCount, WhoWantsCountDes, Blocked, BlockedDes, Curse, CurseDes, Fatigue, FatigueDes,
         Overflow, OverflowDes, ActiveWhoWantsCount, ActiveWhoWantsCountDes, CharacterId, CharacterIdDes,
-        Unique, UniqueDes, CritChance, CritChanceDes, MarketValue, MarketValueDes
+        Unique, UniqueDes, CritChance, CritChanceDes, MarketValue, MarketValueDes, Restarts, RestartsDes
     }
 
     public enum FilterTagsMethodType
@@ -134,17 +134,19 @@ namespace Sanakan.Api.Models
                 OrderType.NameDes => query.OrderByDescending(x => x.Name).ThenByDescending(x => x.Character),
                 OrderType.Picture => query.OrderBy(x => x.PictureKind).ThenBy(x => x.CustomImageDate),
                 OrderType.PictureDes => query.OrderByDescending(x => x.PictureKind).ThenByDescending(x => x.CustomImageDate),
-                OrderType.Blocked => query.OrderBy(x => x.IsTradable ? 1 : 0),
-                OrderType.BlockedDes => query.OrderByDescending(x => x.IsTradable ? 1: 0),
+                OrderType.Blocked => query.OrderBy(x => x.IsTradable),
+                OrderType.BlockedDes => query.OrderByDescending(x => x.IsTradable),
                 OrderType.IdDes => query.OrderByDescending(x => x.Id),
                 OrderType.CharacterId => query.OrderBy(x => x.Character),
                 OrderType.CharacterIdDes => query.OrderByDescending(x => x.Character),
-                OrderType.Unique => query.OrderBy(x => x.Unique ? 1 : 0),
-                OrderType.UniqueDes => query.OrderByDescending(x => x.Unique ? 1 : 0),
+                OrderType.Unique => query.OrderBy(x => x.Unique),
+                OrderType.UniqueDes => query.OrderByDescending(x => x.Unique),
                 OrderType.CritChance => query.OrderBy(CritChanceShown),
                 OrderType.CritChanceDes => query.OrderByDescending(CritChanceShown),
                 OrderType.MarketValue => query.OrderBy(x => x.MarketValue),
                 OrderType.MarketValueDes => query.OrderByDescending(x => x.MarketValue),
+                OrderType.Restarts => query.OrderBy(x => x.RestartCnt),
+                OrderType.RestartsDes => query.OrderByDescending(x => x.RestartCnt),
                 _ => query.OrderBy(x => x.Id)
             };
             // the tie-breaker follows the last key's direction, so a descending sort can read its index backwards

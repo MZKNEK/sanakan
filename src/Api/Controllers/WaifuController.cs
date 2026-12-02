@@ -213,7 +213,11 @@ namespace Sanakan.Api.Controllers
 
             using (var db = new Database.DatabaseContext(_config))
             {
-                var query = db.Cards.AsQueryable().TagWith(Database.CardListHint.Tag);
+                var query = db.Cards.AsQueryable();
+                // without a filter MySQL reads the sort index from the start, the hint would make it sort every card instead
+                if (HasFilter(filter))
+                    query = query.TagWith(Database.CardListHint.Tag);
+
                 if (!string.IsNullOrEmpty(filter.SearchText))
                 {
                     query = query.TagWith(Database.CardListHint.SearchTag)
@@ -1978,5 +1982,8 @@ namespace Sanakan.Api.Controllers
         }
 
         private static bool TooMany<T>(List<T> list) => list != null && list.Count > MaxFilterItems;
+
+        internal static bool HasFilter(CardsQueryFilter filter) => !string.IsNullOrEmpty(filter.SearchText)
+            || !filter.CardIds.IsNullOrEmpty() || !filter.CharIds.IsNullOrEmpty() || !filter.IncludeTags.IsNullOrEmpty() || !filter.ExcludeTags.IsNullOrEmpty();
     }
 }

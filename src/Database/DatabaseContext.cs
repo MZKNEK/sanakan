@@ -302,6 +302,15 @@ namespace Sanakan.Database
                 entity.HasIndex(e => new { e.GameDeckId, e.Cursed });
                 // all cards sorted by rarity, read backwards for the reverse order
                 entity.HasIndex(e => new { e.Rarity, e.Quality, e.BorderOverflow }).IsDescending(true, false, false).HasDatabaseName(CardsRarityIndex);
+                // the other sorts of all cards by a plain column; a player's list sorts its few cards without them
+                entity.HasIndex(e => new { e.Name, e.Character });
+                entity.HasIndex(e => new { e.Title, e.Character });
+                entity.HasIndex(e => e.ExpCnt);
+                entity.HasIndex(e => e.MarketValue);
+                entity.HasIndex(e => e.RestartCnt);
+                entity.HasIndex(e => e.BorderOverflow);
+                entity.HasIndex(e => e.IsTradable);
+                entity.HasIndex(e => e.Cursed);
 
                 entity.HasOne(e => e.GameDeck)
                     .WithMany(d => d.Cards);

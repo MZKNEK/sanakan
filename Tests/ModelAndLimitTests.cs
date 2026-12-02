@@ -122,6 +122,14 @@ namespace Artifacts
             Assert.Contains("WhoWantsCount,Character", indexes);
             Assert.Contains("AWhoWantsCount,Character", indexes);
             Assert.Contains("Rarity,Quality,BorderOverflow", indexes);
+            Assert.Contains("Name,Character", indexes);
+            Assert.Contains("Title,Character", indexes);
+            Assert.Contains("ExpCnt", indexes);
+            Assert.Contains("MarketValue", indexes);
+            Assert.Contains("RestartCnt", indexes);
+            Assert.Contains("BorderOverflow", indexes);
+            Assert.Contains("IsTradable", indexes);
+            Assert.Contains("Cursed", indexes);
         }
 
         [Fact]

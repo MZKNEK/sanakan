@@ -636,11 +636,17 @@ namespace Sanakan.Database.Migrations
 
                     b.HasIndex("Affection");
 
+                    b.HasIndex("BorderOverflow");
+
                     b.HasIndex("CardPower");
 
                     b.HasIndex("Character");
 
+                    b.HasIndex("Cursed");
+
                     b.HasIndex("Dere");
+
+                    b.HasIndex("ExpCnt");
 
                     b.HasIndex("Expedition");
 
@@ -649,6 +655,12 @@ namespace Sanakan.Database.Migrations
                     b.HasIndex("GameDeckId");
 
                     b.HasIndex("Health");
+
+                    b.HasIndex("IsTradable");
+
+                    b.HasIndex("MarketValue");
+
+                    b.HasIndex("RestartCnt");
 
                     b.HasIndex("Unique");
 
@@ -660,7 +672,11 @@ namespace Sanakan.Database.Migrations
 
                     b.HasIndex("GameDeckId", "Fatigue");
 
+                    b.HasIndex("Name", "Character");
+
                     b.HasIndex("Name", "Title");
+
+                    b.HasIndex("Title", "Character");
 
                     b.HasIndex("WhoWantsCount", "Character");
 

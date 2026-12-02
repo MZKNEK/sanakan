@@ -119,7 +119,16 @@ namespace Artifacts
             // the hint names the table by the alias EF gives it
             Assert.Contains("SELECT " + CardListHint.SearchHint + " `c`.`Id`", sql);
             Assert.Contains("FROM `Cards` AS `c`", sql);
-            Assert.Contains("NO_ORDER_INDEX(c IX_Cards_Rarity_Quality_BorderOverflow)", CardListHint.SearchHint);
+            Assert.Contains("NO_ORDER_INDEX(c IX_Cards_Rarity_Quality_BorderOverflow, IX_Cards_Name_Character, ", CardListHint.SearchHint);
+        }
+
+        [Fact]
+        public void SearchHint_NamesExistingIndexes()
+        {
+            using var db = new ModelIndexTests.MySqlContext();
+            var names = db.Model.FindEntityType(typeof(Card)).GetIndexes().Select(x => x.GetDatabaseName()).ToList();
+
+            Assert.All(CardListHint.SearchAvoidsIndexes, x => Assert.Contains(x, names));
         }
 
         [Fact]
