@@ -1823,6 +1823,42 @@ namespace Sanakan.Modules
 
             await SafeReplyAsync("", embed: new EmbedBuilder().WithTitle("🎉 Loteria rozstrzygnięta").WithDescription($"Wygrywa {winner.Mention}!")
                 .WithColor(Debug.LotteryWinColor).Build());
+
+            if (Services.Fun.TakeATry(LotteryMuteChance))
+                await MuteAfterLotteryAsync(new[] { Context.User.Id, winner.Id }.Distinct());
+        }
+
+        internal const double LotteryMuteChance = 25d;
+        internal const int LotteryMuteMinHours = 12;
+        internal const int LotteryMuteMaxHours = 36;
+
+        internal static long RollLotteryMuteHours() => Services.Fun.GetRandomValueInclusive(LotteryMuteMinHours, LotteryMuteMaxHours);
+
+        private async Task MuteAfterLotteryAsync(IEnumerable<ulong> userIds)
+        {
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                var config = await db.GetCachedGuildFullConfigAsync(Context.Guild.Id);
+                var muteRole = config == null ? null : Context.Guild.GetRole(config.MuteRole);
+                if (muteRole == null)
+                    return;
+
+                var notifChannel = Context.Guild.GetTextChannel(config.NotificationChannel);
+                var userRole = Context.Guild.GetRole(config.UserRole);
+
+                foreach (var id in userIds)
+                {
+                    var user = Context.Guild.GetUser(id);
+                    if (user == null || user.IsBot || user.Roles.Contains(muteRole))
+                        continue;
+
+                    var info = await _moderation.MuteUserAsync(user, muteRole, null, userRole, db, RollLotteryMuteHours(), "pech na loterii");
+                    await _moderation.NotifyAboutPenaltyAsync(user, notifChannel, info, Moderator.AutoAuthor);
+
+                    await SafeReplyAsync("", embed: $"{user.Mention} został {PenaltyFormat.Applied(info)}.".ToEmbedMessage(EMType.Success)
+                        .WithImageUrl(Services.Fun.GetRandomMuteReactionGif()).Build());
+                }
+            }
         }
 
         [Command("pary", RunMode = RunMode.Async)]
