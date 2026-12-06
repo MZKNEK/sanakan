@@ -1380,7 +1380,7 @@ namespace Sanakan.Api.Controllers
 
                             botUser.Stats.OpenedBoosterPacks += packs.Count;
 
-                            await UpdateWishlistCountAsync(db, cards, botUser);
+                            var onWishlist = await UpdateWishlistCountAsync(db, cards, botUser);
 
                             db.IdempotencyRecords.Add(record);
 
@@ -1391,6 +1391,7 @@ namespace Sanakan.Api.Controllers
 
                             // card ids exist only after the first save; if this one fails the cards are still granted once
                             record.Result = Services.Idempotency.ToResult(cards.Select(x => x.Id).ToList());
+                            AddActivitiesFromNewCards(db, cards, onWishlist, botUser);
                             await db.SaveChangesAsync();
 
                             _logger?.Log($"API: opened {packs.Count} packs ({cards.Count} cards) s{id} u{discordId} key {key} in {timer.ElapsedMilliseconds}ms (draw {drawMs}ms)");
@@ -1576,7 +1577,7 @@ namespace Sanakan.Api.Controllers
 
                             db.BoosterPacks.Remove(pack);
 
-                            await UpdateWishlistCountAsync(db, opened, botUser);
+                            var onWishlist = await UpdateWishlistCountAsync(db, opened, botUser);
 
                             db.IdempotencyRecords.Add(record);
                             await db.SaveChangesAsync();
@@ -1587,6 +1588,7 @@ namespace Sanakan.Api.Controllers
 
                             // card ids exist only after the first save; if this one fails the pack is still opened once
                             record.Result = Services.Idempotency.ToResult(opened.Select(x => x.Id).ToList());
+                            AddActivitiesFromNewCards(db, opened, onWishlist, botUser);
                             await db.SaveChangesAsync();
                             await Services.Idempotency.CleanupIfDueAsync(db, record.CreatedAt);
                         }
@@ -1907,10 +1909,12 @@ namespace Sanakan.Api.Controllers
         private static Task<int> CountCardsAsync(Database.DatabaseContext db, ulong discordId)
             => db.Cards.AsQueryable().CountAsync(x => x.GameDeckId == discordId);
 
-        private async Task UpdateWishlistCountAsync(Database.DatabaseContext db, List<Card> cards, User user)
+        /// <returns>characters of the drawn cards that were on the player's wishlist</returns>
+        private async Task<HashSet<ulong>> UpdateWishlistCountAsync(Database.DatabaseContext db, List<Card> cards, User user)
         {
             var ids = cards.Select(x => x.Character).Distinct().ToList();
             var allWWCnt = await db.WishlistCountData.AsQueryable().AsNoTracking().Where(x => ids.Contains(x.Id)).ToListAsync();
+            var onWishlist = new HashSet<ulong>();
 
             foreach (var card in cards)
             {
@@ -1923,8 +1927,18 @@ namespace Sanakan.Api.Controllers
 
                 card.GameDeck = user.GameDeck;
                 db.Cards.Add(card);
-                await user.GameDeck.RemoveCharacterFromWishListAsync(card.Character, db);
+                if (await user.GameDeck.RemoveCharacterFromWishListAsync(card.Character, db))
+                    onWishlist.Add(card.Character);
             }
+            return onWishlist;
+        }
+
+        // card ids exist only after the cards are saved
+        private void AddActivitiesFromNewCards(Database.DatabaseContext db, List<Card> cards, HashSet<ulong> onWishlist, User user)
+        {
+            var username = _client?.GetGuild(UserController.MainGuildId)?.GetUser(user.Id)?.GetUserNickInGuild() ?? "";
+            foreach (var card in cards)
+                db.AddActivityFromNewCard(card, onWishlist.Contains(card.Character), _time, user, username);
         }
 
         private IQueryable<Card> FilterCardsByTags(IQueryable<Card> cards, CardsQueryFilter filter)

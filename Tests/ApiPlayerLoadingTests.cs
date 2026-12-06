@@ -309,6 +309,26 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task OpeningAPack_LogsACardFromTheWishlistInActivity()
+        {
+            await SeedAsync();
+            using (var db = _h.Open())
+            {
+                db.Wishes.Add(new WishlistObject { GameDeckId = Player, Type = WishlistObjectType.Character, ObjectId = Packed, ObjectName = "p", Entry = WishlistEntryType.Normal });
+                await db.SaveChangesAsync();
+            }
+
+            var card = Assert.Single((await NewWaifuController().OpenAPackAsync(3, "open-wish")).Value);
+
+            using var read = _h.Open();
+            var activity = Assert.Single(read.UserActivities.ToList());
+            Assert.Equal(ActivityType.AcquiredCardWishlist, activity.Type);
+            Assert.Equal(card.Id, activity.TargetId);
+            Assert.Equal(Player, activity.UserId);
+            Assert.False(read.Wishes.Any(x => x.GameDeckId == Player && x.ObjectId == Packed));
+        }
+
+        [Fact]
         public async Task GivingPacks_ToAMissingPlayer_Returns404()
         {
             await SeedAsync();

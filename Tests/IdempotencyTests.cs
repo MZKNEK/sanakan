@@ -567,6 +567,32 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task Open_LogsWishlistAndKcCardsInActivity_LikeTheBot()
+        {
+            using (var db = Open())
+            {
+                db.Wishes.Add(new WishlistObject { GameDeckId = DiscordId, Type = WishlistObjectType.Character, ObjectId = 700, ObjectName = "Character", Entry = WishlistEntryType.Normal });
+                db.WishlistCountData.Add(new Sanakan.Database.Models.Analytics.WishlistCount { Id = 701, Count = 5, ACount = 5, Name = "x" });
+                db.WishlistCountData.Add(new Sanakan.Database.Models.Analytics.WishlistCount { Id = 702, Count = 1, ACount = 1, Name = "y" });
+                db.SaveChanges();
+            }
+
+            var key = NewKey();
+            await SendOpen(key, count: 3);
+            await RunQueuedAsync();
+
+            var done = await StatusOf(key);
+            Assert.Equal(BoosterPackOpenStatus.Done, done.Status);
+            using var read = Open();
+            var activities = read.UserActivities.AsQueryable().OrderBy(x => x.Type).ToList();
+            Assert.Equal(new[] { (ActivityType.AcquiredCardKC, done.Cards.Single(x => x.Character == 701).Id),
+                (ActivityType.AcquiredCardWishlist, done.Cards.Single(x => x.Character == 700).Id) }.OrderBy(x => x.Item1),
+                activities.Select(x => (x.Type, x.TargetId)));
+            Assert.All(activities, x => Assert.Equal(DiscordId, x.UserId));
+            Assert.All(activities, x => Assert.Equal(ShindenId, x.ShindenId));
+        }
+
+        [Fact]
         public async Task Grant_KeepsPacksAlreadyOwned()
         {
             int Total()
