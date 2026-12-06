@@ -1,6 +1,5 @@
-# 1.5.1.12
+# 1.5.1.13
 
-Data: 2026-12-02
+Data: 2026-12-06
 
-- Dodano sortowanie kart po liczbie restartów na listach kart na stronie.
-- Przyspieszono przeglądanie listy wszystkich kart przy sortowaniu po kolejności dodania, imieniu, tytule, doświadczeniu, wartości rynkowej, restartach, przekroczeniu ramki, klątwie, blokadzie wymiany i unikatowości.
+- Naprawiono brak w dzienniku aktywności kart z listy życzeń i kart z KC zdobytych przy otwieraniu pakietów na stronie.
