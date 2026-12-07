@@ -261,6 +261,10 @@ namespace Sanakan.Services.Supervisor
                     {
                         await message.DeleteAsync();
                     }
+                    catch (Discord.Net.HttpException ex) when (ex.DiscordCode == DiscordErrorCode.UnknownMessage)
+                    {
+                        _logger.Log($"Supervisor: always-ban message {message.Id} was already deleted");
+                    }
                     catch (Exception ex)
                     {
                         _logger.LogError($"Supervisor: unable to delete always-ban message {message.Id}: {ex}");
@@ -390,6 +394,10 @@ namespace Sanakan.Services.Supervisor
                 try
                 {
                     await message.DeleteAsync();
+                }
+                catch (Discord.Net.HttpException ex) when (ex.DiscordCode == DiscordErrorCode.UnknownMessage)
+                {
+                    _logger.Log($"Supervisor: image spam message {message.Id} was already deleted");
                 }
                 catch (Exception ex)
                 {
