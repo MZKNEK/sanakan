@@ -1,5 +1,5 @@
-# 1.5.1.13
+# 1.5.1.14
 
-Data: 2026-12-06
+Data: 2026-12-07
 
-- Naprawiono brak w dzienniku aktywności kart z listy życzeń i kart z KC zdobytych przy otwieraniu pakietów na stronie.
+- Naprawiono pomijanie przez nadzór obrazków dodanych do wiadomości dopiero po jej edycji, przez co spam i scamowe obrazki mogły zostać na kanale.
