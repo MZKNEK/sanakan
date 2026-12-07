@@ -33,8 +33,6 @@ namespace Sanakan.Api.Controllers
         public const int MaxExchangeConditionsLength = 2000;
         public const int MaxCardsPerOperation = 1000;
         public const int MaxTitleLookupsPerRequest = 50;
-        public const int MaxWishlistAddsPerRequest = 50;
-        public const string NotOnShindenCode = "not_on_shinden";
 
         private static readonly TagType[] _defaultTags = new[]
         {
@@ -188,61 +186,10 @@ namespace Sanakan.Api.Controllers
             if (!TryGetDiscordId(out _))
                 return NoClaim();
 
-            if (change == null || (change.Type != WishlistObjectType.Title && change.Type != WishlistObjectType.Character))
-                return "Only titles and characters can be added!".ToResponse(400);
+            var (error, names) = await Wishlist.PrepareAddAsync(change, Response);
+            if (error != null) return error;
 
-            var invalid = ValidateWishlistIds(change.Ids, MaxWishlistAddsPerRequest);
-            if (invalid != null) return invalid;
-
-            var ids = change.Ids.Distinct().ToList();
-            var lookups = await BoundedParallel.SelectAsync(ids, BoundedParallel.ShindenLookups, id => GetWishNameAsync(change.Type, id));
-            var notFound = ids.Zip(lookups).Where(x => x.Second.Name == null && x.Second.NotFound).Select(x => x.First).ToList();
-            if (notFound.Count > 0)
-                return ApiResponses.WithCode(404, NotOnShindenCode, "Not found on shinden!", new { ids = notFound });
-
-            if (lookups.Any(x => x.Name == null))
-                return ApiResponses.ShindenUnavailable(Response);
-
-            var names = ids.Zip(lookups).ToDictionary(x => x.First, x => x.Second.Name);
-            return await RunAsPlayerAsync("wishlist-add", async (db, discordId) =>
-            {
-                var buser = await db.GetUserOrCreateSimpleAsync(discordId, _time);
-                var deck = buser.GameDeck;
-                var already = ids.Where(id => deck.Wishes.Any(x => x.Type == change.Type && x.ObjectId == id)).ToList();
-                var added = new List<WishlistObject>();
-                foreach (var id in ids.Except(already))
-                {
-                    var wish = new WishlistObject
-                    {
-                        Type = change.Type,
-                        ObjectId = id,
-                        ObjectName = names[id],
-                        Entry = change.Persistent ? WishlistEntryType.Persistent : WishlistEntryType.Normal,
-                    };
-
-                    if (!deck.WishlistIsPrivate)
-                    {
-                        if (wish.AffectsWishlistCount())
-                            await db.CreateOrChangeWishlistCountByAsync(wish.ObjectId, wish.ObjectName);
-
-                        var isTitle = wish.Type == WishlistObjectType.Title;
-                        await db.UserActivities.AddAsync(new UserActivityBuilder(_time).AddMisc(isTitle ? $"t:{wish.ObjectName}" : $"c:{wish.ObjectName.Trim()}")
-                            .WithUser(buser, GetNick(discordId) ?? "")
-                            .WithType(isTitle ? ActivityType.AddedToWishlistTitle : ActivityType.AddedToWishlistCharacter, wish.ObjectId).Build());
-                    }
-
-                    deck.Wishes.Add(wish);
-                    added.Add(wish);
-                }
-
-                if (added.Count > 0)
-                {
-                    buser.MarkActivity(_time.Now());
-                    await db.SaveChangesAsync();
-                }
-
-                return Ok(new WishlistAddResult { Added = added.Select(UserWishlistEntry.From).ToList(), AlreadyOnList = already });
-            });
+            return await RunAsPlayerAsync("wishlist-add", (db, discordId) => Wishlist.AddAsync(db, discordId, change, names, GetNick(discordId)));
         }
 
         /// <summary>
@@ -254,56 +201,13 @@ namespace Sanakan.Api.Controllers
         [HttpDelete("wishlist"), ProducesResponseType(typeof(WishlistRemoveResult), 200)]
         public Task<IActionResult> RemoveFromWishlistAsync([FromBody] WishlistChange change)
         {
-            if (change == null || !Enum.IsDefined(change.Type))
-                return Task.FromResult<IActionResult>("Unknown wishlist entry type!".ToResponse(400));
-
-            var invalid = ValidateWishlistIds(change.Ids, MaxCardsPerOperation);
+            var invalid = WishlistEditor.ValidateRemove(change);
             if (invalid != null) return Task.FromResult(invalid);
 
-            return RunAsPlayerAsync("wishlist-remove", async (db, discordId) =>
-            {
-                var unique = change.Ids.Distinct().ToList();
-                var buser = await db.GetUserOrCreateSimpleAsync(discordId, _time);
-                var deck = buser.GameDeck;
-                var wishes = deck.Wishes.Where(x => x.Type == change.Type && unique.Contains(x.ObjectId)).ToList();
-                foreach (var wish in wishes)
-                {
-                    if (wish.AffectsWishlistCount() && !deck.WishlistIsPrivate)
-                        await db.CreateOrChangeWishlistCountByAsync(wish.ObjectId, wish.ObjectName, -1, -1);
-
-                    deck.Wishes.Remove(wish);
-                }
-
-                if (wishes.Count > 0)
-                    await db.SaveChangesAsync();
-
-                var removed = wishes.Select(x => x.ObjectId).Distinct().ToList();
-                return Ok(new WishlistRemoveResult { Removed = removed, NotOnList = unique.Except(removed).ToList() });
-            });
+            return RunAsPlayerAsync("wishlist-remove", (db, discordId) => Wishlist.RemoveAsync(db, discordId, change));
         }
 
-        private async Task<(string Name, bool NotFound)> GetWishNameAsync(WishlistObjectType type, ulong id)
-        {
-            if (type == WishlistObjectType.Title)
-            {
-                var (title, titleNotFound) = await _shinden.GetInfoFromTitleWithStatusAsync(id);
-                return (title?.Title, titleNotFound);
-            }
-
-            var (character, notFound) = await _shinden.GetCharacterInfoWithStatusAsync(id);
-            return (character?.ToString(), notFound);
-        }
-
-        public static IActionResult ValidateWishlistIds(List<ulong> ids, int max)
-        {
-            if (ids == null || ids.Count < 1)
-                return "No ids provided!".ToResponse(400);
-
-            if (ids.Count > max)
-                return $"Too many ids (max {max})!".ToResponse(400);
-
-            return null;
-        }
+        private WishlistEditor Wishlist => new WishlistEditor(_time, _shinden);
 
         /// <summary>
         /// Pobiera postacie z tytułu (dowolnego, nie tylko z listy życzeń) wraz z informacją, czy użytkownik ma już ich karty

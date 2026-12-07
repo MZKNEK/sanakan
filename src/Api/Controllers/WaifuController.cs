@@ -955,6 +955,91 @@ namespace Sanakan.Api.Controllers
         }
 
         /// <summary>
+        /// Dodaje tytuły lub postacie do listy życzeń użytkownika (jak POST api/waifu/wishlist z tokenem gracza)
+        /// </summary>
+        /// <param name="id">id użytkownika shindena</param>
+        /// <param name="change">type: title albo character; ids: najwyżej 50 id z shindena; persistent: wpis niekasujący się</param>
+        /// <returns>dodane wpisy oraz id pominięte, bo już były na liście</returns>
+        /// <response code="400">Brak id, za dużo id albo typ card (dodawanie kart nie jest wspierane)</response>
+        /// <response code="403">User on blacklist</response>
+        /// <response code="404">User not found albo pole code: not_on_shinden (details.ids - id, których shinden nie zna); nic nie zostało dodane</response>
+        /// <response code="503">Command queue is full / Can't connect to shinden, retry after the Retry-After header; nic nie zostało dodane</response>
+        /// <response code="504">Command timed out</response>
+        [HttpPost("user/shinden/{id}/wishlist"), Authorize(Policy = "Site"), ProducesResponseType(typeof(WishlistAddResult), 200)]
+        public async Task<IActionResult> AddToShindenUserWishlistAsync(ulong id, [FromBody] WishlistChange change)
+        {
+            var (missing, discordId) = await FindShindenPlayerAsync(id);
+            if (missing != null) return missing;
+
+            var wishlist = new WishlistEditor(_time, _shinden);
+            var (error, names) = await wishlist.PrepareAddAsync(change, Response);
+            if (error != null) return error;
+
+            var nick = _client?.GetGuild(UserController.MainGuildId)?.GetUser(discordId)?.GetUserNickInGuild();
+            return await RunForPlayerAsync(discordId, "wishlist-add", db => wishlist.AddAsync(db, discordId, change, names, nick));
+        }
+
+        /// <summary>
+        /// Usuwa tytuły, postacie lub karty z listy życzeń użytkownika (jak DELETE api/waifu/wishlist z tokenem gracza)
+        /// </summary>
+        /// <param name="id">id użytkownika shindena</param>
+        /// <param name="change">type: title, character albo card; ids: id z shindena lub WID kart (persistent jest pomijane)</param>
+        /// <returns>usunięte id oraz id, których nie było na liście</returns>
+        /// <response code="400">Brak id, za dużo id albo nieznany typ</response>
+        /// <response code="403">User on blacklist</response>
+        /// <response code="404">User not found</response>
+        /// <response code="503">Command queue is full, retry after the Retry-After header</response>
+        /// <response code="504">Command timed out</response>
+        [HttpDelete("user/shinden/{id}/wishlist"), Authorize(Policy = "Site"), ProducesResponseType(typeof(WishlistRemoveResult), 200)]
+        public async Task<IActionResult> RemoveFromShindenUserWishlistAsync(ulong id, [FromBody] WishlistChange change)
+        {
+            var invalid = WishlistEditor.ValidateRemove(change);
+            if (invalid != null) return invalid;
+
+            var (missing, discordId) = await FindShindenPlayerAsync(id);
+            if (missing != null) return missing;
+
+            return await RunForPlayerAsync(discordId, "wishlist-remove", db => new WishlistEditor(_time, _shinden).RemoveAsync(db, discordId, change));
+        }
+
+        // a blacklisted player could not get a player token either
+        private async Task<(IActionResult Error, ulong DiscordId)> FindShindenPlayerAsync(ulong shindenId)
+        {
+            using (var db = CreateDatabaseContext())
+            {
+                var user = await db.Users.AsQueryable().AsNoTracking().Where(x => shindenId != 0 && x.Shinden == shindenId)
+                    .Select(x => new { x.Id, x.IsBlacklisted }).FirstOrDefaultAsync();
+                if (user == null)
+                    return ("User not found!".ToResponse(404), 0);
+
+                if (user.IsBlacklisted)
+                    return ("User on blacklist".ToResponse(403), 0);
+
+                return (null, user.Id);
+            }
+        }
+
+        private async Task<IActionResult> RunForPlayerAsync(ulong discordId, string name, Func<Database.DatabaseContext, Task<IActionResult>> action)
+        {
+            IActionResult result = null;
+            var exe = new Executable($"api-{name} u{discordId}", new Func<Task>(async () =>
+            {
+                using (var db = CreateDatabaseContext())
+                {
+                    result = await action(db);
+                    QueryCache.ExpireTag(new string[] { CacheTags.User(discordId) });
+                }
+            }), discordId);
+
+            if (!await _executor.TryAdd(exe, TimeSpan.FromSeconds(1)))
+                return ApiResponses.QueueFull(Response);
+
+            if (!await exe.WaitAsync(Executable.ApiMaxWait))
+                return "Command timed out".ToResponse(504);
+            return result;
+        }
+
+        /// <summary>
         /// Pobiera listę kart z danym tagiem
         /// </summary>
         /// <param name="tag">tag na karcie</param>

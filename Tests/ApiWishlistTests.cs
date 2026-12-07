@@ -25,6 +25,7 @@ namespace Artifacts
         private const ulong First = CustomCharacters.IdStart + 1;
         private const ulong Second = CustomCharacters.IdStart + 2;
         private const ulong Title = 40;
+        private const ulong PlayerOnShinden = 777;
 
         private readonly WaifuCommandHarness _h = new WaifuCommandHarness();
         private readonly FakeExecutor _executor = new FakeExecutor { RunImmediately = true };
@@ -42,10 +43,12 @@ namespace Artifacts
 
         private static CharacterInfo Character(ulong id) => new CharacterInfo { Id = id, FirstName = "Postać", LastName = $"{id % 1000}" };
 
-        private async Task SeedAsync(bool privateWishlist = false)
+        private async Task SeedAsync(bool privateWishlist = false, bool blacklisted = false)
         {
             using var db = await _h.CreateAsync();
             var user = new User().Default(Player, _h.Time.Now());
+            user.Shinden = PlayerOnShinden;
+            user.IsBlacklisted = blacklisted;
             user.GameDeck.WishlistIsPrivate = privateWishlist;
             db.Users.Add(user);
             await db.SaveChangesAsync();
@@ -56,6 +59,14 @@ namespace Artifacts
             var controller = new PlayerController(_h.Config, _h.Time, _executor, _h.Tags, null, null, _h.Shinden);
             ControllerHarness.Attach(controller);
             controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("DiscordId", player.ToString()) }, "test"));
+            return controller;
+        }
+
+        private WaifuController Site()
+        {
+            var controller = new WaifuController(null, null, _executor, _h.Tags, _h.Config, _h.Time, _h.Shinden, null, null, null);
+            ControllerHarness.Attach(controller);
+            controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Webpage, "site") }, "test"));
             return controller;
         }
 
@@ -140,7 +151,7 @@ namespace Artifacts
             var missing = await Controller().AddToWishlistAsync(Change(WishlistObjectType.Character, First, unknownCharacter));
             Assert.Equal(404, missing.StatusOf());
             var body = JObject.FromObject(((ObjectResult)missing).Value);
-            Assert.Equal(PlayerController.NotOnShindenCode, (string)body["code"]);
+            Assert.Equal(WishlistEditor.NotOnShindenCode, (string)body["code"]);
             Assert.Equal(new[] { unknownCharacter }, body["details"]["ids"].ToObject<ulong[]>());
 
             var controller = Controller();
@@ -156,7 +167,7 @@ namespace Artifacts
         public async Task Adding_RejectsCardsAndBadIdLists()
         {
             await SeedAsync();
-            var tooMany = Enumerable.Range(1, PlayerController.MaxWishlistAddsPerRequest + 1).Select(x => (ulong)x).ToArray();
+            var tooMany = Enumerable.Range(1, WishlistEditor.MaxAddsPerRequest + 1).Select(x => (ulong)x).ToArray();
 
             Assert.Equal(400, (await Controller().AddToWishlistAsync(Change(WishlistObjectType.Card, 1))).StatusOf());
             Assert.Equal(400, (await Controller().AddToWishlistAsync(Change((WishlistObjectType)7, First))).StatusOf());
@@ -198,7 +209,7 @@ namespace Artifacts
         public async Task Removing_RejectsBadRequests_AndChangesOfAMissingPlayerAnswer404()
         {
             await SeedAsync();
-            var tooMany = Enumerable.Range(1, PlayerController.MaxCardsPerOperation + 1).Select(x => (ulong)x).ToArray();
+            var tooMany = Enumerable.Range(1, WishlistEditor.MaxRemovalsPerRequest + 1).Select(x => (ulong)x).ToArray();
 
             Assert.Equal(400, (await Controller().RemoveFromWishlistAsync(Change((WishlistObjectType)7, 1))).StatusOf());
             Assert.Equal(400, (await Controller().RemoveFromWishlistAsync(null)).StatusOf());
@@ -208,6 +219,49 @@ namespace Artifacts
 
             Assert.Equal(404, (await Controller(12345).RemoveFromWishlistAsync(Change(WishlistObjectType.Character, First))).StatusOf());
             Assert.Equal(404, (await Controller(12345).AddToWishlistAsync(Change(WishlistObjectType.Character, First))).StatusOf());
+        }
+
+        [Fact]
+        public async Task Site_ChangesTheWishlistByShindenId_LikeThePlayer()
+        {
+            await SeedAsync();
+
+            var result = await Site().AddToShindenUserWishlistAsync(PlayerOnShinden,
+                new WishlistChange { Type = WishlistObjectType.Character, Ids = new List<ulong> { First, Second }, Persistent = true });
+            var added = Assert.IsType<WishlistAddResult>(Assert.IsType<OkObjectResult>(result).Value);
+            Assert.Equal(new[] { First, Second }, added.Added.Select(x => x.ObjectId));
+            Assert.All(Wishes(), x => Assert.Equal(WishlistEntryType.Persistent, x.Entry));
+            Assert.Equal(1, CountOf(First).Count);
+            Assert.Equal(2, Activities().Count(x => x.Type == ActivityType.AddedToWishlistCharacter));
+
+            // what the site added, the player sees and can change
+            var again = (WishlistAddResult)((OkObjectResult)await Controller().AddToWishlistAsync(Change(WishlistObjectType.Character, First))).Value;
+            Assert.Equal(new[] { First }, again.AlreadyOnList);
+
+            var removed = (WishlistRemoveResult)((OkObjectResult)await Site().RemoveFromShindenUserWishlistAsync(PlayerOnShinden,
+                Change(WishlistObjectType.Character, First, Title))).Value;
+            Assert.Equal(new[] { First }, removed.Removed);
+            Assert.Equal(new[] { Title }, removed.NotOnList);
+            Assert.Equal(new[] { Second }, Wishes().Select(x => x.ObjectId));
+            Assert.Equal(0, CountOf(First).Count);
+
+            Assert.Equal(404, (await Site().AddToShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Character, 5))).StatusOf());
+            Assert.Equal(400, (await Site().AddToShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Card, 1))).StatusOf());
+            Assert.Equal(400, (await Site().RemoveFromShindenUserWishlistAsync(PlayerOnShinden, null)).StatusOf());
+        }
+
+        [Fact]
+        public async Task Site_AnswersForAnUnknownOrBlacklistedPlayerWithoutChangingAnything()
+        {
+            await SeedAsync(blacklisted: true);
+
+            Assert.Equal(403, (await Site().AddToShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Character, First))).StatusOf());
+            Assert.Equal(403, (await Site().RemoveFromShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Character, First))).StatusOf());
+            Assert.Equal(404, (await Site().AddToShindenUserWishlistAsync(PlayerOnShinden + 1, Change(WishlistObjectType.Character, First))).StatusOf());
+            Assert.Equal(404, (await Site().RemoveFromShindenUserWishlistAsync(0, Change(WishlistObjectType.Character, First))).StatusOf());
+
+            Assert.Empty(Wishes());
+            Assert.Empty(_executor.Added);
         }
     }
 }
