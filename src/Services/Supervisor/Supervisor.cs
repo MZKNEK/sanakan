@@ -88,6 +88,7 @@ namespace Sanakan.Services.Supervisor
             TimeSpan.FromMinutes(5),
             TimeSpan.FromMinutes(5));
             _client.MessageReceived += HandleMessageAsync;
+            _client.MessageUpdated += HandleMessageUpdatedAsync;
         }
 
         private async Task HandleMessageAsync(SocketMessage message)
@@ -103,6 +104,28 @@ namespace Sanakan.Services.Supervisor
             if (await HandleSupervisionCommandAsync(user, msg))
                 return;
 
+            Supervise(user, msg, msg.Attachments.Where(IsImageAttachment).ToList(), false);
+        }
+
+        // scam accounts post a message and attach the images in a later edit
+        private Task HandleMessageUpdatedAsync(Cacheable<IMessage, ulong> oldMessage, SocketMessage newMessage, ISocketMessageChannel channel)
+        {
+            if (newMessage is not SocketUserMessage msg || msg.Author.IsBot || msg.Author.IsWebhook)
+                return Task.CompletedTask;
+
+            var user = msg.Author as SocketGuildUser ?? (channel as SocketGuildChannel)?.Guild.GetUser(msg.Author.Id);
+            if (user == null)
+                return Task.CompletedTask;
+
+            var addedImages = GetAddedImages(oldMessage.HasValue ? oldMessage.Value.Attachments : null, msg.Attachments);
+            if (addedImages.Count > 0)
+                Supervise(user, msg, addedImages, true);
+
+            return Task.CompletedTask;
+        }
+
+        private void Supervise(SocketGuildUser user, SocketUserMessage msg, IReadOnlyList<IAttachment> images, bool edited)
+        {
             if (!_config.Get().Supervision) return;
 
             if (_config.Get().BlacklistedGuilds.Any(x => x == user.Guild.Id))
@@ -114,7 +137,7 @@ namespace Sanakan.Services.Supervisor
                 {
                     using (await _semaphoreUser.LockAsync(user.Id).ConfigureAwait(false))
                     {
-                        await Analize(user, msg);
+                        await Analize(user, msg, images, edited);
                     }
                 }
                 catch (Exception ex)
@@ -122,8 +145,13 @@ namespace Sanakan.Services.Supervisor
                     _logger.LogError($"Supervisor: analize: {ex}");
                 }
             });
+        }
 
-            await Task.CompletedTask;
+        // without a cached previous version every image counts as added
+        public static List<IAttachment> GetAddedImages(IEnumerable<IAttachment> before, IEnumerable<IAttachment> after)
+        {
+            var known = before?.Select(x => x.Id).ToHashSet() ?? new HashSet<ulong>();
+            return after?.Where(x => IsImageAttachment(x) && !known.Contains(x.Id)).ToList() ?? new List<IAttachment>();
         }
 
         public enum SupervisionCommand { None, Status, Activate }
@@ -201,7 +229,7 @@ namespace Sanakan.Services.Supervisor
             }
         }
 
-        private async Task Analize(SocketGuildUser user, SocketUserMessage message)
+        private async Task Analize(SocketGuildUser user, SocketUserMessage message, IReadOnlyList<IAttachment> images, bool edited)
         {
             Action action;
             SocketRole muteRole;
@@ -218,7 +246,7 @@ namespace Sanakan.Services.Supervisor
                 var gConfig = await db.GetCachedGuildFullConfigAsync(user.Guild.Id);
                 if (gConfig == null) return;
 
-                if (gConfig.AlwaysBanChannel != 0 && message.Channel.Id == gConfig.AlwaysBanChannel)
+                if (!edited && gConfig.AlwaysBanChannel != 0 && message.Channel.Id == gConfig.AlwaysBanChannel)
                 {
                     var isStaff = IsAlwaysBanProtected(user.Id == user.Guild.OwnerId, user.GuildPermissions.Administrator,
                         gConfig.AdminRole, gConfig.SemiAdminRole,
@@ -275,10 +303,10 @@ namespace Sanakan.Services.Supervisor
                     return;
 
                 var isUnsupervisedChannel = !isTemporary && gConfig.ChannelsWithoutSupervision.Any(x => x.Channel == message.Channel.Id);
-                if (isUnsupervisedChannel && !message.Attachments.Any(IsImageAttachment))
+                if (isUnsupervisedChannel && images.Count == 0)
                     return;
 
-                var scan = await ScanImagesAsync(message);
+                var scan = await ScanImagesAsync(images);
                 foreach (var scamMatch in scan.Matches)
                 {
                     _logger.Log($"ScamImage: hit msg={message.GetJumpUrl()} author={user.Id} url={scamMatch.Url} " +
@@ -312,7 +340,7 @@ namespace Sanakan.Services.Supervisor
                     int specifiedMessages = 0;
                     action = Action.None;
 
-                    if (!isUnsupervisedChannel)
+                    if (!isUnsupervisedChannel && !edited)
                     {
                         var trackedContent = string.IsNullOrEmpty(message.Content)
                             ? $"attachment:{message.Id}"
@@ -485,9 +513,8 @@ namespace Sanakan.Services.Supervisor
             return message.Attachments.Count(IsImageAttachment) > 3;
         }
 
-        private async Task<ScamImageScanResult> ScanImagesAsync(SocketUserMessage message)
+        private async Task<ScamImageScanResult> ScanImagesAsync(IReadOnlyList<IAttachment> images)
         {
-            var images = message.Attachments.Where(IsImageAttachment).ToList();
             if (_scamImages.SignatureCount == 0 || images.Count == 0)
                 return new ScamImageScanResult();
 
@@ -530,7 +557,7 @@ namespace Sanakan.Services.Supervisor
                     CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
         }
 
-        private bool IsImageAttachment(IAttachment attachment)
+        private static bool IsImageAttachment(IAttachment attachment)
         {
             var extension = Path.GetExtension(attachment.Filename);
             return _imageExtensions.Any(x => extension.Equals(x, StringComparison.OrdinalIgnoreCase));

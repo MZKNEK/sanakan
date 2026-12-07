@@ -1,3 +1,6 @@
+using System.Linq;
+using Discord;
+using Moq;
 using Sanakan.Services.Supervisor;
 using Xunit;
 
@@ -253,6 +256,44 @@ namespace Artifacts
         public void ImageSpamPenalty_IsMuteOnUnsupervisedChannels(bool hasRole, bool unsupervised, bool mute)
         {
             Assert.Equal(mute, Supervisor.ShouldMuteForImageSpam(hasRole, unsupervised));
+        }
+
+        private static IAttachment Attachment(ulong id, string name)
+        {
+            var attachment = new Mock<IAttachment>();
+            attachment.SetupGet(x => x.Id).Returns(id);
+            attachment.SetupGet(x => x.Filename).Returns(name);
+            return attachment.Object;
+        }
+
+        [Fact]
+        public void EditAddingImages_ReturnsOnlyTheNewImages()
+        {
+            var text = Attachment(1, "notatki.txt");
+            var kept = Attachment(2, "stary.png");
+            var before = new[] { text, kept };
+            var after = new[] { text, kept, Attachment(3, "a.jpg"), Attachment(4, "b.PNG"), Attachment(5, "c.webp"), Attachment(6, "d.zip") };
+
+            var added = Supervisor.GetAddedImages(before, after);
+
+            Assert.Equal(new ulong[] { 3, 4, 5 }, added.Select(x => x.Id));
+        }
+
+        [Fact]
+        public void EditWithoutNewAttachments_ReturnsNothing()
+        {
+            var images = new[] { Attachment(1, "a.png"), Attachment(2, "b.png"), Attachment(3, "c.png"), Attachment(4, "d.png") };
+
+            Assert.Empty(Supervisor.GetAddedImages(images, images));
+            Assert.Empty(Supervisor.GetAddedImages(images, images.Take(2)));
+        }
+
+        [Fact]
+        public void EditOfUncachedMessage_TreatsEveryImageAsAdded()
+        {
+            var after = new[] { Attachment(1, "a.png"), Attachment(2, "b.jpeg"), Attachment(3, "c.gif"), Attachment(4, "d.bmp") };
+
+            Assert.Equal(4, Supervisor.GetAddedImages(null, after).Count);
         }
 
         [Fact]
