@@ -74,6 +74,55 @@ namespace Sanakan.Api.Models
     }
 
     /// <summary>
+    /// Zmiana listy życzeń
+    /// </summary>
+    public class WishlistChange
+    {
+        /// <summary>
+        /// Rodzaj wpisów: title albo character; card tylko przy usuwaniu
+        /// </summary>
+        public WishlistObjectType Type { get; set; }
+        /// <summary>
+        /// Id tytułów/postaci na shinden lub WID kart
+        /// </summary>
+        public List<ulong> Ids { get; set; }
+        /// <summary>
+        /// Tylko przy dodawaniu: czy wpis ma zostać po zdobyciu karty (jak polecenie żdodajs)
+        /// </summary>
+        public bool Persistent { get; set; }
+    }
+
+    /// <summary>
+    /// Wynik dodawania do listy życzeń
+    /// </summary>
+    public class WishlistAddResult
+    {
+        /// <summary>
+        /// Dodane wpisy
+        /// </summary>
+        public List<UserWishlistEntry> Added { get; set; }
+        /// <summary>
+        /// Id, które już były na liście (pominięte, np. po powtórzeniu żądania)
+        /// </summary>
+        public List<ulong> AlreadyOnList { get; set; }
+    }
+
+    /// <summary>
+    /// Wynik usuwania z listy życzeń
+    /// </summary>
+    public class WishlistRemoveResult
+    {
+        /// <summary>
+        /// Usunięte id
+        /// </summary>
+        public List<ulong> Removed { get; set; }
+        /// <summary>
+        /// Id, których nie było na liście
+        /// </summary>
+        public List<ulong> NotOnList { get; set; }
+    }
+
+    /// <summary>
     /// Postać z tytułu
     /// </summary>
     public class UserTitleCharacter

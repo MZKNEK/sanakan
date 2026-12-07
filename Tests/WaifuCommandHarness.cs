@@ -31,6 +31,8 @@ namespace Artifacts
         public HashSet<ulong> FailingTitles { get; } = new HashSet<ulong>();
         // title id -> title object answered by title/{id}/info
         public Dictionary<ulong, Newtonsoft.Json.Linq.JObject> TitleInfos { get; } = new Dictionary<ulong, Newtonsoft.Json.Linq.JObject>();
+        // titles answered with 500 by title/{id}/info
+        public HashSet<ulong> FailingTitleInfos { get; } = new HashSet<ulong>();
         public int TitleCharactersRequests => _titleCharactersRequests;
         private int _titleCharactersRequests;
 
@@ -65,6 +67,11 @@ namespace Artifacts
                     }
                     else
                         ctx.Response.StatusCode = 404;
+                }
+                else if (System.Text.RegularExpressions.Regex.Match(ctx.Request.Url.AbsolutePath, @"/title/(\d+)/info$") is { Success: true } failing
+                    && FailingTitleInfos.Contains(ulong.Parse(failing.Groups[1].Value)))
+                {
+                    ctx.Response.StatusCode = 500;
                 }
                 else if (System.Text.RegularExpressions.Regex.Match(ctx.Request.Url.AbsolutePath, @"/title/(\d+)/info$") is { Success: true } info
                     && TitleInfos.TryGetValue(ulong.Parse(info.Groups[1].Value), out var title))

@@ -104,22 +104,32 @@ namespace Sanakan.Services
         public Func<ulong, Task<ICharacterInfo>> CustomCharacterInfo { get; set; }
 
         public async Task<ICharacterInfo> GetCharacterInfoAsync(ulong characterId)
+            => (await GetCharacterInfoWithStatusAsync(characterId)).Info;
+
+        // NotFound tells a character Shinden does not know from Shinden not answering (both give no info)
+        public async Task<(ICharacterInfo Info, bool NotFound)> GetCharacterInfoWithStatusAsync(ulong characterId)
         {
             if (CustomCharacters.IsCustom(characterId))
-                return CustomCharacterInfo == null ? null : await CustomCharacterInfo(characterId);
+            {
+                var custom = CustomCharacterInfo == null ? null : await CustomCharacterInfo(characterId);
+                return (custom, custom == null);
+            }
 
+            HttpStatusCode? code = null;
             try
             {
-                return await _characters.GetAsync(characterId, async () =>
+                var info = await _characters.GetAsync(characterId, async () =>
                 {
                     var res = await _shClient.GetCharacterInfoAsync(characterId);
+                    code = res.Code;
                     return res.IsSuccessStatusCode() ? res.Body : null;
                 }, _time.Now());
+                return (info, info == null && code == HttpStatusCode.NotFound);
             }
             catch (Exception ex)
             {
                 _logger.LogError($"Shinden: GetCharacterInfo {characterId}: {ex.Message}");
-                return null;
+                return (null, false);
             }
         }
 
@@ -157,19 +167,25 @@ namespace Sanakan.Services
         public bool HasFreshCharactersFromTitle(ulong titleId) => _titleCharacters.IsFresh(titleId, _time.Now());
 
         public async Task<ITitleInfo> GetInfoFromTitleAsync(ulong titleId)
+            => (await GetInfoFromTitleWithStatusAsync(titleId)).Info;
+
+        public async Task<(ITitleInfo Info, bool NotFound)> GetInfoFromTitleWithStatusAsync(ulong titleId)
         {
+            HttpStatusCode? code = null;
             try
             {
-                return await _titles.GetAsync(titleId, async () =>
+                var info = await _titles.GetAsync(titleId, async () =>
                 {
                     var res = await _shClient.Title.GetInfoAsync(titleId);
+                    code = res.Code;
                     return res.IsSuccessStatusCode() ? res.Body : null;
                 }, _time.Now());
+                return (info, info == null && code == HttpStatusCode.NotFound);
             }
             catch (Exception ex)
             {
                 _logger.LogError($"Shinden: GetInfoFromTitle {titleId}: {ex.Message}");
-                return null;
+                return (null, false);
             }
         }
 

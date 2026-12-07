@@ -36,7 +36,10 @@ namespace Sanakan.Api
 
         // a conflict the client can tell apart by its code, not only by the message
         public static ObjectResult Conflict(string code, string message, object details = null)
-            => new ObjectResult(new { message, success = false, code, details }) { StatusCode = 409 };
+            => WithCode(409, code, message, details);
+
+        public static ObjectResult WithCode(int status, string code, string message, object details = null)
+            => new ObjectResult(new { message, success = false, code, details }) { StatusCode = status };
 
         private static void SetRetryAfter(HttpResponse response, int seconds)
         {
