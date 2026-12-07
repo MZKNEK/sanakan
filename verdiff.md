@@ -1,5 +1,5 @@
-# 1.5.1.14
+# 1.5.1.15
 
 Data: 2026-12-07
 
-- Naprawiono pomijanie przez nadzór obrazków dodanych do wiadomości dopiero po jej edycji, przez co spam i scamowe obrazki mogły zostać na kanale.
+- Dodano możliwość dodawania i usuwania tytułów oraz postaci z listy życzeń bez komend na Discordzie, np. przez stronę.
