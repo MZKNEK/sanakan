@@ -1911,8 +1911,8 @@ namespace Sanakan.Modules
 
         [Command("raport")]
         [Alias("report")]
-        [Summary("rozwiązuje raport, niepodanie czasu odrzuca go, podanie czasu 0 ostrzega użytkownika")]
-        [Remarks("2342123444212 4 kara dla Ciebie"), RequireAnyAdminRole, Priority(1)]
+        [Summary("rozwiązuje raport o podanym id (albo ten, na który odpowiadasz, wtedy bez id), niepodanie czasu odrzuca go, podanie czasu 0 ostrzega użytkownika")]
+        [Remarks("2342123444212 4 kara dla Ciebie"), RequireAnyAdminRole, RequireReply(false), Priority(1)]
         public async Task ResolveReportAsync([Summary("id raportu")] ulong rId, [Summary("długość wyciszenia w h")] long duration = -1, [Summary("powód")][Remainder] string reason = "z raportu")
         {
             using (var db = new Database.DatabaseContext(Config))
@@ -2053,6 +2053,21 @@ namespace Sanakan.Modules
                         await SafeReplyAsync("", embed: ReportFormat.Resolve(report, true, decision ?? "błąd, kara nie została nałożona", moderator).Build());
                 }
             }
+        }
+
+        [Command("raport")]
+        [Alias("report")]
+        [Summary("rozwiązuje raport, na który odpowiadasz, niepodanie czasu odrzuca go, podanie czasu 0 ostrzega użytkownika")]
+        [Remarks("4 kara dla Ciebie"), RequireAnyAdminRole, RequireReply, Priority(1)]
+        public async Task ResolveRepliedReportAsync([Summary("długość wyciszenia w h")] long duration = -1, [Summary("powód")][Remainder] string reason = "z raportu")
+        {
+            if (duration > uint.MaxValue)
+            {
+                await SafeReplyAsync("", embed: "Odpowiadając na raport, nie podawaj jego id.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            await ResolveReportAsync(Context.Message.Reference.MessageId.Value, duration, reason);
         }
 
         [Command("scamhash")]

@@ -60,6 +60,14 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task ModReportHelp_ShowsTheIdOverload()
+        {
+            var module = (await AllCommandsAsync()).Modules.Single(x => x.Name == "Moderacja");
+
+            Assert.Equal("id raportu", module.Commands.First(x => x.Name == "raport").Parameters[0].Summary);
+        }
+
+        [Fact]
         public async Task NoTwoCommandsShareANameOrAliasWithDifferentMeaning()
         {
             var all = (await AllCommandsAsync()).Commands
