@@ -424,6 +424,29 @@ namespace Sanakan.Api.Controllers
         }
 
         /// <summary>
+        /// Pobiera wpisy z listy życzeń użytkownika, również gdy jest prywatna (jak GET api/waifu/wishlist z tokenem gracza)
+        /// </summary>
+        /// <param name="id">id użytkownika shindena</param>
+        /// <returns>lista życzeń z informacją, czy jest prywatna</returns>
+        /// <response code="403">User on blacklist</response>
+        /// <response code="404">User not found</response>
+        [HttpGet("user/shinden/{id}/wishlist/entries"), Authorize(Policy = "Site"), ProducesResponseType(typeof(UserWishlist), 200)]
+        public async Task<IActionResult> GetShindenUserWishlistEntriesAsync(ulong id)
+        {
+            using (var db = CreateDatabaseContext())
+            {
+                var user = await db.GetWishlistOwnerByShindenIdAsync(id);
+                if (user == null)
+                    return "User not found!".ToResponse(404);
+
+                if (user.IsBlacklisted)
+                    return "User on blacklist".ToResponse(403);
+
+                return Ok(UserWishlist.From(user.GameDeck));
+            }
+        }
+
+        /// <summary>
         /// Pobiera topkę życzeń użytkowników
         /// </summary>
         /// <param name="count">jak dużo wpisów</param>

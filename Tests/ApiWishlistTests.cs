@@ -251,9 +251,27 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task Site_ReadsTheEntriesOfAPrivateWishlist()
+        {
+            await SeedAsync(privateWishlist: true);
+            await Site().AddToShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Character, First));
+            await Site().AddToShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Title, Title));
+
+            var wishlist = Assert.IsType<UserWishlist>(Assert.IsType<OkObjectResult>(await Site().GetShindenUserWishlistEntriesAsync(PlayerOnShinden)).Value);
+            Assert.True(wishlist.IsPrivate);
+            Assert.Equal(new[] { (WishlistObjectType.Character, First, Character(First).ToString()), (WishlistObjectType.Title, Title, "Seria") },
+                wishlist.Entries.OrderBy(x => x.Type).Reverse().Select(x => (x.Type, x.ObjectId, x.Name)));
+
+            // the public raw list stays hidden
+            Assert.Equal(403, (await Site().GetUsersRawWishlistByShindenIdAsync(PlayerOnShinden)).Result.StatusOf());
+            Assert.Equal(404, (await Site().GetShindenUserWishlistEntriesAsync(PlayerOnShinden + 1)).StatusOf());
+        }
+
+        [Fact]
         public async Task Site_AnswersForAnUnknownOrBlacklistedPlayerWithoutChangingAnything()
         {
             await SeedAsync(blacklisted: true);
+            Assert.Equal(403, (await Site().GetShindenUserWishlistEntriesAsync(PlayerOnShinden)).StatusOf());
 
             Assert.Equal(403, (await Site().AddToShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Character, First))).StatusOf());
             Assert.Equal(403, (await Site().RemoveFromShindenUserWishlistAsync(PlayerOnShinden, Change(WishlistObjectType.Character, First))).StatusOf());
