@@ -1,5 +1,5 @@
-# 1.5.1.15
+# 1.5.1.16
 
-Data: 2026-12-07
+Data: 2026-12-08
 
-- Dodano możliwość dodawania i usuwania tytułów oraz postaci z listy życzeń bez komend na Discordzie, np. bezpośrednio na stronie.
+- Dodano możliwość sprawdzenia na stronie, czy postać lub seria jest na Twojej liście życzeń, także gdy lista jest prywatna.
