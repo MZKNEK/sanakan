@@ -35,9 +35,13 @@ namespace Sanakan.Api.Models
         /// </summary>
         public CardFinalView MostPowerfulCard { get; set; }
         /// <summary>
-        /// Galeria
+        /// Galeria w kolejności wyświetlania (najpierw karty ułożone przez gracza), najwyżej 1000 kart - resztę zwraca GET user/{id}/gallery/{offset}/{count}
         /// </summary>
         public List<CardFinalView> Gallery { get; set; }
+        /// <summary>
+        /// Czy galeria ma więcej kart, niż zwraca profil
+        /// </summary>
+        public bool GalleryTruncated { get; set; }
         /// <summary>
         /// Ile jest kart w sumie otagowanych jako galeria
         /// </summary>

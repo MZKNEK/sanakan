@@ -1161,7 +1161,7 @@ namespace Sanakan.Services.PocketWaifu
 
         public const uint MaxCardLimitIncreasesAtOnce = 20;
 
-        public static string CardLimitPriceText(long cost) => cost == long.MaxValue ? "więcej TC, niż da się zebrać" : $"{cost} TC";
+        public static string TcPriceText(long cost) => cost == long.MaxValue ? "więcej TC, niż da się zebrać" : $"{cost} TC";
 
         // charged only while the limit is still the one the price was shown for, so a confirmation never pays another price
         public async Task<Embed> IncreaseCardLimitAsync(Config.IConfig config, IUser discordUser, long fromLimit, uint count)
@@ -1174,7 +1174,7 @@ namespace Sanakan.Services.PocketWaifu
 
                 var cost = bUser.GameDeck.CalculatePriceOfIncMaxCardCount(count);
                 if (bUser.TcCnt < cost)
-                    return $"{discordUser.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {CardLimitPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build();
+                    return $"{discordUser.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {TcPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build();
 
                 bUser.TcCnt -= cost;
                 bUser.GameDeck.MaxNumberOfCards += 100 * count;
@@ -1184,6 +1184,33 @@ namespace Sanakan.Services.PocketWaifu
                 QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
 
                 return $"{discordUser.Mention} powiększył swój limit kart do {bUser.GameDeck.MaxNumberOfCards} za {cost} TC.".ToEmbedMessage(EMType.Success).Build();
+            }
+        }
+
+        // charged only while the gallery is still the size the price was shown for
+        public async Task<Embed> IncreaseGalleryLimitAsync(Config.IConfig config, IUser discordUser, int fromSlots, uint count)
+        {
+            using (var db = new Database.DatabaseContext(config))
+            {
+                var bUser = await db.GetUserOrCreateSimpleAsync(discordUser.Id, _time);
+                if (bUser.GameDeck.CardsInGallery != fromSlots)
+                    return $"{discordUser.Mention} twój limit galerii zmienił się od wyceny, sprawdź cenę jeszcze raz.".ToEmbedMessage(EMType.Error).Build();
+
+                if (!bUser.GameDeck.CanIncGalleryLimit(count))
+                    return $"{discordUser.Mention} nie można aż tak zwiększyć limitu.".ToEmbedMessage(EMType.Error).Build();
+
+                var cost = bUser.GameDeck.CalculatePriceOfIncGallery(count);
+                if (bUser.TcCnt < cost)
+                    return $"{discordUser.Mention} nie masz wystarczającej liczby TC, potrzebujesz {TcPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build();
+
+                bUser.TcCnt -= cost;
+                bUser.GameDeck.CardsInGallery += UserExtension.GallerySlotsPerPurchase * (int)count;
+
+                await db.SaveChangesAsync();
+
+                QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
+
+                return $"{discordUser.Mention} powiększył swój limit kart w galerii do {bUser.GameDeck.CardsInGallery} za {cost} TC.".ToEmbedMessage(EMType.Success).Build();
             }
         }
 

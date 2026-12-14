@@ -242,7 +242,7 @@ namespace Artifacts
                 BackgroundImageUrl = user.GameDeck.BackgroundImageUrl,
                 ForegroundImageUrl = user.GameDeck.ForegroundImageUrl,
                 CardsTaggedAsGalleryCount = allGalleryCards.Count,
-                Gallery = allGalleryCards.Take(user.GameDeck.CardsInGallery).ToView(username, 0, _time),
+                Gallery = user.GameDeck.GetGalleryCardsInDisplayOrder(galleryTag.Id).Take(WaifuController.MaxProfileGalleryCards).ToView(username, 0, _time),
                 DiagnosticMs = 0
             };
         }

@@ -57,9 +57,9 @@ namespace Artifacts
         [Fact]
         public void GalleryPrice_DoesNotWrapToNegative()
         {
-            // 100 * 21474837 przekracza int.MaxValue
-            Assert.Equal(2147483700L, UserExtension.CalculatePriceOfIncGallery(21474837));
-            Assert.Equal(100L * uint.MaxValue, UserExtension.CalculatePriceOfIncGallery(uint.MaxValue));
+            // from 1000 slots the price triples every 100 slots, so a huge count stops at long.MaxValue
+            Assert.Equal(long.MaxValue, new GameDeck { CardsInGallery = 10 }.CalculatePriceOfIncGallery(21474837));
+            Assert.Equal(long.MaxValue, new GameDeck { CardsInGallery = 10 }.CalculatePriceOfIncGallery(uint.MaxValue));
         }
 
         [Fact]

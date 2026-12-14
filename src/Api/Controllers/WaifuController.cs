@@ -30,6 +30,7 @@ namespace Sanakan.Api.Controllers
     public class WaifuController : ControllerBase
     {
         private const uint MaxCardsPerRequest = 4000;
+        public const int MaxProfileGalleryCards = 1000;
         private const int MaxPacksPerRequest = 100;
         private const uint MaxActivitiesPerRequest = 4000;
         private const int MaxTopCharacters = 1000;
@@ -557,6 +558,7 @@ namespace Sanakan.Api.Controllers
                 tags.Add(_tags.GetTag(TagType.TrashBin).ToView());
 
                 var allGalleryCards = user.GameDeck.GetOrderedGalleryCardsUnlimited(galleryTag.Id);
+                var gallery = user.GameDeck.GetGalleryCardsInDisplayOrder(galleryTag.Id);
                 var username = await GetUsernameAsync(user.Shinden);
                 var profile = new UserSiteProfile
                 {
@@ -588,11 +590,62 @@ namespace Sanakan.Api.Controllers
                     BackgroundImageUrl = user.GameDeck.BackgroundImageUrl,
                     ForegroundImageUrl = user.GameDeck.ForegroundImageUrl,
                     CardsTaggedAsGalleryCount = allGalleryCards.Count,
-                    Gallery = allGalleryCards.Take(user.GameDeck.CardsInGallery).ToView(username, 0, _time),
+                    Gallery = gallery.Take(MaxProfileGalleryCards).ToView(username, 0, _time),
+                    GalleryTruncated = gallery.Count > MaxProfileGalleryCards,
                     DiagnosticMs = countingTimer.ElapsedMilliseconds
                 };
 
                 return profile;
+            }
+        }
+
+        /// <summary>
+        /// Pobiera galerię użytkownika stronami
+        /// </summary>
+        /// <remarks>
+        /// Karty są w tej samej kolejności co galeria w profilu: najpierw ułożone przez gracza, potem reszta, w granicach wykupionego limitu.
+        /// Profil zwraca najwyżej 1000 pierwszych kart galerii, dalsze można pobrać stąd od przesunięcia 1000.
+        /// </remarks>
+        /// <param name="id">id użytkownika shindena</param>
+        /// <param name="offset">przesunięcie</param>
+        /// <param name="count">liczba kart</param>
+        /// <returns>karty galerii i liczba wszystkich kart w galerii</returns>
+        /// <response code="403">User on blacklist</response>
+        /// <response code="404">User not found</response>
+        [HttpGet("user/{id}/gallery/{offset}/{count}"), AllowAnonymous]
+        public async Task<ActionResult<FilteredCards>> GetUserGalleryAsync(ulong id, uint offset, uint count)
+        {
+            using (var db = new Database.DatabaseContext(_config))
+            {
+                var user = await db.Users.AsQueryable().AsNoTracking().Where(x => id != 0 && x.Shinden == id).Include(x => x.GameDeck).FirstOrDefaultAsync();
+                if (user == null)
+                {
+                    return "User not found".ToResponse(404);
+                }
+
+                if (user.IsBlacklisted)
+                {
+                    return "User on blacklist".ToResponse(403);
+                }
+
+                var galleryTagId = _tags.GetTag(TagType.Gallery).Id;
+                var deck = user.GameDeck;
+                var tagged = await db.Cards.AsQueryable().AsNoTracking().Where(x => x.GameDeckId == deck.Id && x.Tags.Any(t => t.Id == galleryTagId))
+                    .Select(x => new { x.Id, x.Rarity, x.Quality, x.BorderOverflow, x.Character, x.BorderVariant }).ToListAsync();
+                deck.Cards = tagged.Select(x => new Card { Id = x.Id, Rarity = x.Rarity, Quality = x.Quality, BorderOverflow = x.BorderOverflow,
+                    Character = x.Character, BorderVariant = x.BorderVariant, Tags = new List<Tag> { new Tag { Id = galleryTagId } } }).ToList();
+
+                var gallery = deck.GetGalleryCardsInDisplayOrder(galleryTagId);
+                var ids = gallery.Skip(ClampOffset(offset)).Take((int)Math.Min(count, MaxCardsPerRequest)).Select(x => x.Id).ToList();
+                var full = ids.Count == 0 ? new Dictionary<ulong, Card>() : await db.Cards.AsQueryable().AsSplitQuery().Include(x => x.Tags)
+                    .AsNoTrackingWithIdentityResolution().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
+
+                var username = await GetUsernameAsync(user.Shinden);
+                return new FilteredCards
+                {
+                    TotalCards = gallery.Count,
+                    Cards = ids.Where(full.ContainsKey).Select(x => full[x]).ToView(username, id, _time),
+                };
             }
         }
 
@@ -830,7 +883,7 @@ namespace Sanakan.Api.Controllers
             }).ToList();
 
             var details = _waifu.GetCardsDetails(deck.Cards);
-            var shown = deck.GetOrderedGalleryCardsUnlimited(galleryTagId).Take(deck.CardsInGallery)
+            var shown = deck.GetGalleryCardsInDisplayOrder(galleryTagId).Take(MaxProfileGalleryCards)
                 .Concat(details.CardsOnExpeditions)
                 .Append(details.MostPowerfulCard).Append(details.CardWithMostRestarts).Append(deck.GetWaifuCard())
                 .Where(x => x != null).Select(x => x.Id).Distinct().ToList();

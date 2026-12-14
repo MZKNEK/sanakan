@@ -239,7 +239,38 @@ namespace Sanakan.Extensions
         public const int GallerySlotsPerPurchase = 5;
         public const int GallerySlotPrice = 100;
 
-        public static long CalculatePriceOfIncGallery(uint count) => (long)GallerySlotPrice * count;
+        public const int GalleryRisingPriceFrom = 1000;
+        public const int GalleryPriceRisesEvery = 100;
+        public const int GalleryPriceMultiplier = 3;
+
+        // the loop ends at the latest once the price stops at long.MaxValue, a few hundred purchases above the rising tier
+        public static long CalculatePriceOfIncGallery(this GameDeck deck, uint count)
+        {
+            long price = 0;
+            for (long i = 0; i < count && price != long.MaxValue; i++)
+            {
+                var step = PriceOfGallerySlots(deck.CardsInGallery + GallerySlotsPerPurchase * i);
+                price = price > long.MaxValue - step ? long.MaxValue : price + step;
+            }
+            return price;
+        }
+
+        // the price of the next 5 slots at the given gallery size; from 1000 slots on it triples every 100 slots
+        public static long PriceOfGallerySlots(long slots)
+        {
+            long price = GallerySlotPrice;
+            if (slots < GalleryRisingPriceFrom)
+                return price;
+
+            var rises = (slots - GalleryRisingPriceFrom) / GalleryPriceRisesEvery + 1;
+            for (long i = 0; i < rises; i++)
+            {
+                if (price > long.MaxValue / GalleryPriceMultiplier)
+                    return long.MaxValue;
+                price *= GalleryPriceMultiplier;
+            }
+            return price;
+        }
 
         public static bool CanIncGalleryLimit(this GameDeck deck, uint count)
             => count > 0 && deck.CardsInGallery + (long)GallerySlotsPerPurchase * count <= int.MaxValue;
@@ -690,16 +721,20 @@ namespace Sanakan.Extensions
             if (user.Id == 1)
                 return user.GameDeck.Cards.OrderBy(x => x.Rarity).Take(count);
 
-            if (string.IsNullOrEmpty(user.GameDeck.GalleryOrderedIds))
-            {
-                return user.GameDeck.GetOrderedGalleryCards(galleryTagId).Take(count);
-            }
+            return user.GameDeck.GetGalleryCardsInDisplayOrder(galleryTagId).Take(count);
+        }
 
-            var ids = user.GameDeck.GalleryOrderedIds.Split(" ")
+        // the gallery within its limit: the cards the player ordered come first, the rest keep the default order
+        public static List<Card> GetGalleryCardsInDisplayOrder(this GameDeck deck, ulong galleryTagId)
+        {
+            var cardsInGallery = deck.GetOrderedGalleryCards(galleryTagId).ToList();
+            if (string.IsNullOrEmpty(deck.GalleryOrderedIds))
+                return cardsInGallery;
+
+            var ids = deck.GalleryOrderedIds.Split(" ")
                 .Select(x => Api.Models.UserSiteProfile.TryParseIds(x)).Distinct();
 
             var cards = new List<Card>();
-            var cardsInGallery = user.GameDeck.GetOrderedGalleryCards(galleryTagId).ToList();
             foreach (var id in ids)
             {
                 if (id == 0)
@@ -714,7 +749,7 @@ namespace Sanakan.Extensions
             }
 
             cards.AddRange(cardsInGallery);
-            return cards.Take(count);
+            return cards;
         }
 
         public static bool IsSupaBad(this GameDeck deck) => deck.Karma <= -5000;

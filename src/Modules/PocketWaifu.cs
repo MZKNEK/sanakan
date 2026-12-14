@@ -2611,7 +2611,7 @@ namespace Sanakan.Modules
 
             if (count < 1)
             {
-                await SafeReplyAsync("", embed: $"{Context.User.Mention} obecny limit kart to: {limit}. Zwiększenie o 100 kosztuje {Waifu.CardLimitPriceText(cost)}.".ToEmbedMessage(EMType.Info).Build());
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} obecny limit kart to: {limit}. Zwiększenie o 100 kosztuje {Waifu.TcPriceText(cost)}.".ToEmbedMessage(EMType.Info).Build());
                 return;
             }
 
@@ -2623,7 +2623,7 @@ namespace Sanakan.Modules
 
             if (tc < cost)
             {
-                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {Waifu.CardLimitPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build());
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {Waifu.TcPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build());
                 return;
             }
 
@@ -2854,41 +2854,58 @@ namespace Sanakan.Modules
 
         [Command("galeria")]
         [Alias("gallery")]
-        [Summary("wykupuje dodatkowe 5 pozycji w galerii (koszt 100 TC), podanie 0 jako krotności wypisuje obecny limit")]
+        [Summary("wykupuje dodatkowe 5 pozycji w galerii za każdą krotność po potwierdzeniu ceny (100 TC, od 1000 pozycji cena rośnie trzykrotnie co 100 pozycji), podanie 0 jako krotności wypisuje obecny limit i cenę")]
         [Remarks("0"), RequireWaifuCommandChannel]
         public async Task IncGalleryLimitAsync([Summary("krotność użycia polecenia")] uint count = 0)
         {
-            long cost = UserExtension.CalculatePriceOfIncGallery(count);
+            int slots;
+            long tc, cost;
+            bool canIncrease;
             using (var db = new Database.DatabaseContext(Config))
             {
                 var bUser = await db.GetUserOrCreateSimpleAsync(Context.User.Id, _time);
-                if (count < 1)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} obecny limit to: {bUser.GameDeck.CardsInGallery}.".ToEmbedMessage(EMType.Info).Build());
-                    return;
-                }
-
-                if (!bUser.GameDeck.CanIncGalleryLimit(count))
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie można aż tak zwiększyć limitu.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                if (bUser.TcCnt < cost)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby TC.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                bUser.TcCnt -= cost;
-                bUser.GameDeck.CardsInGallery += UserExtension.GallerySlotsPerPurchase * (int)count;
-
-                await db.SaveChangesAsync();
-
-                QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
-
-                await SafeReplyAsync("", embed: $"{Context.User.Mention} powiększył swój limit kart w galerii do {bUser.GameDeck.CardsInGallery}.".ToEmbedMessage(EMType.Success).Build());
+                slots = bUser.GameDeck.CardsInGallery;
+                tc = bUser.TcCnt;
+                canIncrease = bUser.GameDeck.CanIncGalleryLimit(Math.Max(count, 1));
+                cost = bUser.GameDeck.CalculatePriceOfIncGallery(Math.Max(count, 1));
             }
+
+            if (count < 1)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} obecny limit to: {slots}. Kolejne {UserExtension.GallerySlotsPerPurchase} pozycji kosztuje {Waifu.TcPriceText(cost)}.".ToEmbedMessage(EMType.Info).Build());
+                return;
+            }
+
+            if (!canIncrease)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie można aż tak zwiększyć limitu.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            if (tc < cost)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby TC, potrzebujesz {Waifu.TcPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            var session = new AcceptSession(Context.User, null, Context.Client.CurrentUser);
+            await _session.KillSessionIfExistAsync(session);
+
+            var newSlots = slots + (long)UserExtension.GallerySlotsPerPurchase * count;
+            var question = $"{Context.User.Mention} czy na pewno chcesz zwiększyć limit galerii z {slots} do {newSlots} za **{cost} TC**? Masz {tc} TC.\n\nPotwierdź reakcją ✅ albo anuluj ❌.";
+            var msg = await SafeReplyAsync("", embed: question.ToEmbedMessage(EMType.Info).Build());
+            if (msg == null) return;
+
+            await msg.AddReactionsAsync(session.StartReactions);
+            session.Actions = new AcceptGalleryLimitIncrease(_waifu, Config)
+            {
+                Message = msg,
+                User = Context.User,
+                FromSlots = slots,
+                Count = count,
+            };
+            session.Message = msg;
+            await _session.TryAddSession(session);
         }
 
         [Command("loteria")]
