@@ -1870,6 +1870,22 @@ namespace Sanakan.Services.PocketWaifu
         public static List<BoosterPack> OrderPacksForNumbering(IEnumerable<BoosterPack> packs)
             => packs.OrderBy(x => x.Id).GroupBy(x => x.Name).SelectMany(x => x).ToList();
 
+        public const int MaxCardsFromOpenedPacks = 20;
+
+        // the first pack is always counted, so a pack that does not fit still gets its usual error
+        public static int CountSamePacksToOpen(List<BoosterPack> orderedPacks, int first, int maxCards)
+        {
+            int count = 1;
+            int cards = orderedPacks[first].CardCnt;
+            while (first + count < orderedPacks.Count && orderedPacks[first + count].Name == orderedPacks[first].Name
+                && cards + orderedPacks[first + count].CardCnt <= maxCards)
+            {
+                cards += orderedPacks[first + count].CardCnt;
+                count++;
+            }
+            return count;
+        }
+
         public Embed GetBoosterPackList(SocketUser user, List<BoosterPack> packs) => new EmbedBuilder
         {
             Color = EMType.Info.Color(),

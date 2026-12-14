@@ -88,6 +88,56 @@ namespace Artifacts
             Assert.Equal(3, Read().Packs.Count);
         }
 
+        private async Task AddPacksAsync(string name, int packs, int cardsEach)
+        {
+            using var db = _h.Open();
+            var deck = db.GameDecks.Include(x => x.BoosterPacks).Single(x => x.Id == Player);
+            for (int i = 0; i < packs; i++)
+                deck.BoosterPacks.Add(NewPack(name, cardsEach, Other));
+            await db.SaveChangesAsync();
+        }
+
+        [Fact]
+        public async Task LazyOpening_OpensOnlyTheFirstPack_WhenTheNextOneIsOfAnotherKind()
+        {
+            await SeedAsync();
+
+            Assert.Contains("pakietu **Pierwszy**", await _h.RunAsync(Player, x => x.OpenPacketLazyModeAsync()));
+            Assert.Equal(new[] { "Drugi", "Trzeci" }, Read().Packs.Select(x => x.Name).OrderBy(x => x));
+        }
+
+        [Fact]
+        public async Task LazyOpening_OpensPacksOfTheSameKind_UpToTwentyCards()
+        {
+            await SeedAsync();
+            await AddPacksAsync("Pierwszy", 11, 2);
+
+            Assert.Contains("z 10 pakietów", await _h.RunAsync(Player, x => x.OpenPacketLazyModeAsync()));
+            var (_, _, packs, _, stats) = Read();
+            Assert.Equal(new[] { "Drugi", "Pierwszy", "Pierwszy", "Trzeci" }, packs.Select(x => x.Name).OrderBy(x => x));
+            Assert.Equal(10, stats.OpenedBoosterPacks);
+        }
+
+        [Fact]
+        public async Task LazyOpening_StopsAtTheFreeSpaceInTheCollection()
+        {
+            await SeedAsync(maxCards: 7);
+            await AddPacksAsync("Pierwszy", 3, 2);
+
+            Assert.Contains("z 2 pakietów", await _h.RunAsync(Player, x => x.OpenPacketLazyModeAsync()));
+            Assert.Equal(2, Read().Packs.Count(x => x.Name == "Pierwszy"));
+        }
+
+        [Fact]
+        public async Task LazyOpening_WithoutSpaceForTheFirstPack_KeepsTheError()
+        {
+            await SeedAsync(maxCards: 3);
+            await AddPacksAsync("Pierwszy", 2, 2);
+
+            Assert.Contains("nie masz w kolekcji miejsca", await _h.RunAsync(Player, x => x.OpenPacketLazyModeAsync()));
+            Assert.Equal(5, Read().Packs.Count);
+        }
+
         [Fact]
         public async Task PackList_ShowsEveryPack()
         {

@@ -679,11 +679,11 @@ namespace Sanakan.Modules
 
         [Command("lazyp")]
         [Alias("lp")]
-        [Summary("otwiera pierwszy pakiet z domyślnie ustawionym uwalnianiem aktywnych kc na 1 oraz tagiem wymiana")]
+        [Summary("otwiera pierwszy pakiet i kolejne pakiety tego samego rodzaju (do 20 kart i wolnego miejsca w kolekcji) z domyślnie ustawionym uwalnianiem aktywnych kc na 1 oraz tagiem wymiana")]
         [Remarks("2 nie Wymiana Ulubione"), RequireAnyCommandChannelOrLevel(200)]
         public async Task OpenPacketLazyModeAsync([Summary("niszcz karty, które są na mniej niż tylu listach życzeń (0 = nie niszcz); pomija karty z twojej listy życzeń")] uint destroyCards = 1, [Summary("czy zamienić uwalnianie na niszczenie?")] bool changeToDestroy = false,
             [Summary("oznacz niezniszczone karty")] string tag = "wymiana", [Summary("oznacz karty z wishlisty")] string tagWishlist = "ulubione", [Summary("czy kc mają być aktywne?")]bool aliveKc = true)
-                => await OpenPacketAsync(1, 1, true, destroyCards, !changeToDestroy, tag, tagWishlist, aliveKc);
+                => await OpenPacketsAsync(1, 1, true, destroyCards, !changeToDestroy, tag, tagWishlist, aliveKc, fillWithSamePacks: true);
 
         [Command("pakiet")]
         [Alias("pakiet kart", "booster", "booster pack", "pack")]
@@ -692,6 +692,10 @@ namespace Sanakan.Modules
         public async Task OpenPacketAsync([Summary("nr pakietu kart")] int numberOfPack = 0, [Summary("liczba kolejnych pakietów")] int count = 1, [Summary("czy sprawdzić listy życzeń?")] bool checkWishlists = true,
             [Summary("niszcz karty, które są na mniej niż tylu listach życzeń (0 = nie niszcz); pomija karty z twojej listy życzeń")] uint destroyCards = 0, [Summary("czy zamienić niszczenie na uwalnianie?")] bool changeToRelease = false, [Summary("oznacz niezniszczone karty")] string tag = "",
             [Summary("oznacz karty z wishlisty")] string tagWishlist = "", [Summary("czy kc mają być aktywne?")] bool aliveKc = false)
+                => await OpenPacketsAsync(numberOfPack, count, checkWishlists, destroyCards, changeToRelease, tag, tagWishlist, aliveKc, fillWithSamePacks: false);
+
+        private async Task OpenPacketsAsync(int numberOfPack, int count, bool checkWishlists, uint destroyCards, bool changeToRelease, string tag,
+            string tagWishlist, bool aliveKc, bool fillWithSamePacks)
         {
             if (!string.IsNullOrEmpty(tag) && tag.Contains(" "))
             {
@@ -740,16 +744,24 @@ namespace Sanakan.Modules
                     return;
                 }
 
-                var packs = Waifu.OrderPacksForNumbering(bUser.GameDeck.BoosterPacks).GetRange(numberOfPack - 1, count);
+                var orderedPacks = Waifu.OrderPacksForNumbering(bUser.GameDeck.BoosterPacks);
+                var cardsInCollection = await db.CountCardsAsync(bUser.Id);
+                if (fillWithSamePacks)
+                {
+                    var maxCards = (int)Math.Clamp(bUser.GameDeck.MaxNumberOfCards - cardsInCollection, 0, Waifu.MaxCardsFromOpenedPacks);
+                    count = Waifu.CountSamePacksToOpen(orderedPacks, numberOfPack - 1, maxCards);
+                }
+
+                var packs = orderedPacks.GetRange(numberOfPack - 1, count);
                 var cardsCount = packs.Sum(x => x.CardCnt);
 
-                if (cardsCount > 20)
+                if (cardsCount > Waifu.MaxCardsFromOpenedPacks)
                 {
                     await SafeReplyAsync("", embed: $"{Context.User.Mention} suma kart z otwieranych pakietów nie może być większa niż dwadzieścia.".ToEmbedMessage(EMType.Error).Build());
                     return;
                 }
 
-                if (await db.CountCardsAsync(bUser.Id) + cardsCount > bUser.GameDeck.MaxNumberOfCards)
+                if (cardsInCollection + cardsCount > bUser.GameDeck.MaxNumberOfCards)
                 {
                     await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz w kolekcji miejsca na wszystkie karty z tych pakietów (potrzebujesz {Polish.Count(cardsCount, "wolnego miejsca", "wolnych miejsc", "wolnych miejsc")}).".ToEmbedMessage(EMType.Error).Build());
                     return;
