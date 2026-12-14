@@ -1159,6 +1159,34 @@ namespace Sanakan.Services.PocketWaifu
             }
         }
 
+        public const uint MaxCardLimitIncreasesAtOnce = 20;
+
+        public static string CardLimitPriceText(long cost) => cost == long.MaxValue ? "więcej TC, niż da się zebrać" : $"{cost} TC";
+
+        // charged only while the limit is still the one the price was shown for, so a confirmation never pays another price
+        public async Task<Embed> IncreaseCardLimitAsync(Config.IConfig config, IUser discordUser, long fromLimit, uint count)
+        {
+            using (var db = new Database.DatabaseContext(config))
+            {
+                var bUser = await db.GetUserOrCreateSimpleAsync(discordUser.Id, _time);
+                if (bUser.GameDeck.MaxNumberOfCards != fromLimit)
+                    return $"{discordUser.Mention} twój limit kart zmienił się od wyceny, sprawdź cenę jeszcze raz.".ToEmbedMessage(EMType.Error).Build();
+
+                var cost = bUser.GameDeck.CalculatePriceOfIncMaxCardCount(count);
+                if (bUser.TcCnt < cost)
+                    return $"{discordUser.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {CardLimitPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build();
+
+                bUser.TcCnt -= cost;
+                bUser.GameDeck.MaxNumberOfCards += 100 * count;
+
+                await db.SaveChangesAsync();
+
+                QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
+
+                return $"{discordUser.Mention} powiększył swój limit kart do {bUser.GameDeck.MaxNumberOfCards} za {cost} TC.".ToEmbedMessage(EMType.Success).Build();
+            }
+        }
+
         public double GetExpToUpgrade(Card toUp, Card toSac)
         {
             double rExp = 30f / 5f;

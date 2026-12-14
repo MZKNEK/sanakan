@@ -205,38 +205,35 @@ namespace Sanakan.Extensions
             return quests;
         }
 
+        public const long CardLimitDoubledPriceFrom = 7000;
+        public const long CardLimitExponentialPriceFrom = 10000;
+
         public static long CalculatePriceOfIncMaxCardCount(this GameDeck deck, long count)
         {
             long price = 0;
-            var basePrice = 120;
-            var f = deck.MaxNumberOfCards % 1000;
-            var b = deck.MaxNumberOfCards / 1000;
-            var maxOldPriceCnt = 10 - (f / 100);
-            var bExp = (b - 1) * 0.2m;
-            var oldPriceCnt = count;
-
-            if (count >= maxOldPriceCnt)
+            for (long i = 0; i < count; i++)
             {
-                oldPriceCnt = maxOldPriceCnt;
-                count -= maxOldPriceCnt;
+                var step = PriceOfCardLimitStep(deck.MaxNumberOfCards + 100 * i);
+                price = price > long.MaxValue - step ? long.MaxValue : price + step;
             }
-            else count = 0;
-
-            price = (long)((oldPriceCnt * basePrice) * ((b + bExp) * b));
-            var rmCnt = count / 10;
-            for (var i = 1; i < rmCnt + 1; i++)
-            {
-                bExp = (++b - 1) * 0.2m;
-                price += (long)((10 * basePrice) * ((b + bExp) * b));
-            }
-
-            if (count > 0)
-            {
-                bExp = (++b - 1) * 0.2m;
-                price += (long)(((count - (rmCnt * 10)) * basePrice) * ((b + bExp) * b));
-            }
-
             return price;
+        }
+
+        // the price of +100 starting at the given limit; from the exponential tier on each step doubles the previous one,
+        // a price too big for long is long.MaxValue, so nobody can afford it
+        public static long PriceOfCardLimitStep(long limit)
+        {
+            if (limit >= CardLimitExponentialPriceFrom)
+            {
+                var lastTieredStep = PriceOfCardLimitStep(CardLimitExponentialPriceFrom - 100);
+                var doublings = (limit - CardLimitExponentialPriceFrom) / 100 + 1;
+                return doublings > 62 || lastTieredStep > long.MaxValue >> (int)doublings ? long.MaxValue : lastTieredStep << (int)doublings;
+            }
+
+            // 120 TC for each 100 times (b + 0.2 * (b - 1)) * b, where b is the number of full thousands
+            var b = limit / 1000;
+            var price = 144 * b * b - 24 * b;
+            return limit >= CardLimitDoubledPriceFrom ? 2 * price : price;
         }
 
         public const int GallerySlotsPerPurchase = 5;

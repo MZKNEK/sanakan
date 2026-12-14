@@ -2596,41 +2596,54 @@ namespace Sanakan.Modules
 
         [Command("limit kart")]
         [Alias("card limit")]
-        [Summary("zwiększa limit kart, jakie można posiadać o 100, podanie 0 jako krotności wypisuje obecny limit")]
+        [Summary("zwiększa limit kart, jakie można posiadać, o 100 za każdą krotność po potwierdzeniu ceny; podanie 0 jako krotności wypisuje obecny limit i cenę")]
         [Remarks("10"), RequireWaifuCommandChannel]
         public async Task IncCardLimitAsync([Summary("krotność użycia polecenia")] uint count = 0)
         {
+            long limit, tc, cost;
             using (var db = new Database.DatabaseContext(Config))
             {
                 var bUser = await db.GetUserOrCreateSimpleAsync(Context.User.Id, _time);
-                if (count < 1)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} obecny limit kart to: {bUser.GameDeck.MaxNumberOfCards}.".ToEmbedMessage(EMType.Info).Build());
-                    return;
-                }
-
-                if (count > 20)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} jednorazowo można zwiększyć limit tylko o 2000.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                long cost = bUser.GameDeck.CalculatePriceOfIncMaxCardCount(count);
-                if (bUser.TcCnt < cost)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {cost} TC.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                bUser.TcCnt -= cost;
-                bUser.GameDeck.MaxNumberOfCards += 100 * count;
-
-                await db.SaveChangesAsync();
-
-                QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
-
-                await SafeReplyAsync("", embed: $"{Context.User.Mention} powiększył swój limit kart do {bUser.GameDeck.MaxNumberOfCards}.".ToEmbedMessage(EMType.Success).Build());
+                limit = bUser.GameDeck.MaxNumberOfCards;
+                tc = bUser.TcCnt;
+                cost = bUser.GameDeck.CalculatePriceOfIncMaxCardCount(Math.Clamp(count, 1, Waifu.MaxCardLimitIncreasesAtOnce));
             }
+
+            if (count < 1)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} obecny limit kart to: {limit}. Zwiększenie o 100 kosztuje {Waifu.CardLimitPriceText(cost)}.".ToEmbedMessage(EMType.Info).Build());
+                return;
+            }
+
+            if (count > Waifu.MaxCardLimitIncreasesAtOnce)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} jednorazowo można zwiększyć limit tylko o {100 * Waifu.MaxCardLimitIncreasesAtOnce}.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            if (tc < cost)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby TC, aby zwiększyć limit o {100 * count}, potrzebujesz {Waifu.CardLimitPriceText(cost)}.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            var session = new AcceptSession(Context.User, null, Context.Client.CurrentUser);
+            await _session.KillSessionIfExistAsync(session);
+
+            var question = $"{Context.User.Mention} czy na pewno chcesz zwiększyć limit kart z {limit} do {limit + 100 * count} za **{cost} TC**? Masz {tc} TC.\n\nPotwierdź reakcją ✅ albo anuluj ❌.";
+            var msg = await SafeReplyAsync("", embed: question.ToEmbedMessage(EMType.Info).Build());
+            if (msg == null) return;
+
+            await msg.AddReactionsAsync(session.StartReactions);
+            session.Actions = new AcceptCardLimitIncrease(_waifu, Config)
+            {
+                Message = msg,
+                User = Context.User,
+                FromLimit = limit,
+                Count = count,
+            };
+            session.Message = msg;
+            await _session.TryAddSession(session);
         }
 
         [Command("kolor strony")]
