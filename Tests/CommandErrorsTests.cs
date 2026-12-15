@@ -17,6 +17,9 @@ namespace Artifacts
 
         [Command("gracz")]
         public Task RunAsync([Summary("nazwa użytkownika")] IUser user) => Task.CompletedTask;
+
+        [Command("kolor")]
+        public Task RunAsync([Summary("kolor z listy (none - lista)")] Sanakan.Services.FColor color) => Task.CompletedTask;
     }
 
     public class CommandErrorsTests
@@ -58,6 +61,18 @@ namespace Artifacts
             Assert.Equal(CommandError.ObjectNotFound, parse.Error);
             Assert.Equal("nie znaleziono takiego użytkownika. Oznacz go albo podaj jego ID.",
                 CommandErrors.Translate(parse.ErrorReason, parse.ErrorParameter?.Type, parse.ErrorParameter?.Summary));
+        }
+
+        [Fact]
+        public async Task EnumParseFailure_IsTranslated()
+        {
+            var parse = await ParseAsync("kolor strony");
+
+            Assert.Equal(CommandError.ParseFailed, parse.Error);
+            Assert.Equal("Value is not a FColor.", parse.ErrorReason);
+            Assert.Equal("w miejscu „kolor z listy (none - lista)” podano nieznaną wartość.",
+                CommandErrors.Translate(parse.ErrorReason, parse.ErrorParameter?.Type, parse.ErrorParameter?.Summary));
+            Assert.Equal("podano nieprawidłową wartość.", CommandErrors.Translate(parse.ErrorReason, parse.ErrorParameter?.Type, null));
         }
 
         [Theory]

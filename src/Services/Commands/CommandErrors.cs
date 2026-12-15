@@ -36,6 +36,13 @@ namespace Sanakan.Services.Commands
             if (reason != null && _notFound.TryGetValue(reason, out var notFound))
                 return notFound;
 
+            if (IsEnumParseFailure(reason, parameterType))
+            {
+                return string.IsNullOrWhiteSpace(parameterDescription)
+                    ? "podano nieprawidłową wartość."
+                    : $"w miejscu „{parameterDescription}” podano nieznaną wartość.";
+            }
+
             if (reason == null || !reason.StartsWith(ParseFailedPrefix, StringComparison.Ordinal))
                 return reason;
 
@@ -44,6 +51,13 @@ namespace Sanakan.Services.Commands
                 return "podano nieprawidłową wartość.";
 
             return $"w miejscu „{parameterDescription}” musi być {expected}.";
+        }
+
+        private static bool IsEnumParseFailure(string reason, Type type)
+        {
+            if (reason == null || type == null) return false;
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return type.IsEnum && reason == $"Value is not a {type.Name}.";
         }
 
         public static string ExpectedValue(Type type)

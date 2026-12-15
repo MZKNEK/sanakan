@@ -37,7 +37,8 @@ namespace Sanakan.Extensions
             if (successfulPreconditions.Length == 0)
             {
                 var bestCandidate = preconditionResults
-                    .OrderByDescending(x => x.Key.Command.Priority)
+                    .OrderByDescending(x => x.Key.Alias.Length)
+                    .ThenByDescending(x => x.Key.Command.Priority)
                     .FirstOrDefault(x => !x.Value.IsSuccess);
 
                 return new Services.Commands.SearchResult(bestCandidate.Value);
@@ -87,6 +88,17 @@ namespace Sanakan.Extensions
             {
                 foreach (var pair in successfulPreconditions)
                     Preconditions.DelayNextUseBy.Refund(pair.Key.Command, context.User.Id);
+
+                // e.g. "kolor strony" on the wrong channel: its channel error helps more than the parse error of plain "kolor"
+                var longestParsedAlias = successfulPreconditions.Max(x => x.Key.Alias.Length);
+                var moreSpecific = preconditionResults
+                    .Where(x => !x.Value.IsSuccess && x.Key.Alias.Length > longestParsedAlias)
+                    .OrderByDescending(x => x.Key.Alias.Length)
+                    .ThenByDescending(x => x.Key.Command.Priority)
+                    .FirstOrDefault();
+
+                if (moreSpecific.Value != null)
+                    return new Services.Commands.SearchResult(moreSpecific.Value);
 
                 var bestMatch = parseResults
                     .FirstOrDefault(x => !x.Value.IsSuccess);
