@@ -234,20 +234,7 @@ namespace Sanakan.Services.Session.Models
                     continue;
                 }
 
-                _ = card.RecoverFatigue(_time);
-                if (card.IsDisallowedToExchange())
-                {
-                    error = true;
-                    continue;
-                }
-
-                if (card.Dere == Database.Models.Dere.Yami && target.Dbuser.GameDeck.IsGood())
-                {
-                    error = true;
-                    continue;
-                }
-
-                if (card.Dere == Database.Models.Dere.Raito && target.Dbuser.GameDeck.IsEvil())
+                if (!CanGive(card, target.Dbuser.GameDeck, _time))
                 {
                     error = true;
                     continue;
@@ -423,15 +410,48 @@ namespace Sanakan.Services.Session.Models
             return end;
         }
 
-        private bool CanTransfer(Card card, User target)
+        public static bool CanGive(Card card, GameDeck target, ISystemTime time)
         {
             if (card == null)
                 return false;
 
-            _ = card.RecoverFatigue(_time);
+            _ = card.RecoverFatigue(time);
             return !card.IsDisallowedToExchange()
-                && !(card.Dere == Dere.Yami && target.GameDeck.IsGood())
-                && !(card.Dere == Dere.Raito && target.GameDeck.IsEvil());
+                && !(card.Dere == Dere.Yami && target.IsGood())
+                && !(card.Dere == Dere.Raito && target.IsEvil());
+        }
+
+        // WIDs separated by commas or spaces, "-" for none; null when something else was given
+        public static List<ulong> ParseCardList(string text)
+        {
+            var ids = new List<ulong>();
+            if (text?.Trim() == "-")
+                return ids;
+
+            foreach (var part in (text ?? "").Split(new[] { ',', ';', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!ulong.TryParse(part, out var id) || id == 0)
+                    return null;
+                if (!ids.Contains(id))
+                    ids.Add(id);
+            }
+            return ids;
+        }
+
+        // the cards that can be given, in the order given; the rest are the player's missing cards or ones the target cannot get
+        public static List<Card> CheckCards(List<ulong> ids, List<Card> loaded, GameDeck target, ISystemTime time, out List<ulong> missing, out List<ulong> blocked)
+        {
+            missing = new List<ulong>();
+            blocked = new List<ulong>();
+            var cards = new List<Card>();
+            foreach (var id in ids)
+            {
+                var card = loaded.FirstOrDefault(x => x.Id == id);
+                if (card == null) missing.Add(id);
+                else if (!CanGive(card, target, time)) blocked.Add(id);
+                else cards.Add(card);
+            }
+            return cards;
         }
 
         private async Task<string> FinalizeExchangeAsync(Database.DatabaseContext db)
@@ -449,7 +469,7 @@ namespace Sanakan.Services.Session.Models
             if (user1.IsBlacklisted || user2.IsBlacklisted)
                 return "Wymiana anulowana: jeden z graczy znajduje się na czarnej liście.";
 
-            if (cards1.Any(c => !CanTransfer(c, user2)) || cards2.Any(c => !CanTransfer(c, user1)))
+            if (cards1.Any(c => !CanGive(c, user2.GameDeck, _time)) || cards2.Any(c => !CanGive(c, user1.GameDeck, _time)))
                 return "Wymiana anulowana: co najmniej jedna z oferowanych kart nie może już zostać wymieniona.";
 
             if ((long)await db.CountCardsAsync(user1.Id) - cards1.Count + cards2.Count > user1.GameDeck.MaxNumberOfCards

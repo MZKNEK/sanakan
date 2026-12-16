@@ -41,15 +41,17 @@ namespace Sanakan.Services
             return res.StatusCode;
         }
 
-        public string GivePublicHelp(string guildPrefix = null)
+        public const int MessageLimit = 2000;
+
+        // the list is split between modules into messages Discord accepts
+        public List<string> GivePublicHelp(string guildPrefix = null)
         {
             var botPrefix = guildPrefix ?? _config.Get().Prefix;
 
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("**Lista poleceń:**");
-
+            var parts = new List<string> { "**Lista poleceń:**" + Environment.NewLine };
             foreach (var item in GetInfoAboutModules(PublicModulesInfo))
             {
+                var sb = new StringBuilder();
                 sb.Append($"\n**{item.Name}:**");
 
                 foreach (var mod in item.Modules)
@@ -66,11 +68,24 @@ namespace Sanakan.Services
                         sb.Append($" {commands}");
                     }
                 }
+                parts.Add(sb.ToString());
             }
 
-            sb.AppendLine($"\n\nUżyj `{botPrefix}pomoc [polecenie]`, aby uzyskać informacje dotyczące danego polecenia.");
+            parts.Add($"\n\nUżyj `{botPrefix}pomoc [polecenie]`, aby uzyskać informacje dotyczące danego polecenia.{Environment.NewLine}");
 
-            return sb.ToString();
+            var messages = new List<string>();
+            var current = new StringBuilder();
+            foreach (var part in parts)
+            {
+                if (current.Length > 0 && current.Length + part.Length > MessageLimit)
+                {
+                    messages.Add(current.ToString());
+                    current.Clear().Append(part.TrimStart('\n'));
+                }
+                else current.Append(part);
+            }
+            messages.Add(current.ToString());
+            return messages;
         }
 
         public string GivePrivateHelp(string moduleName)

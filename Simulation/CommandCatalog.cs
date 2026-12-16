@@ -66,6 +66,12 @@ public static class CommandCatalog
         ["oznacz puste"] = T(ChannelKind.Waifu, "oznacz puste Wymiana"),
         ["rzut"] = T(ChannelKind.Command, c => $"rzut {(c.Random.Next(2) == 0 ? "orzeł" : "reszka")} {c.Random.Next(1, 21)}"),
         ["wymiana"] = new(ChannelKind.Market, c => $"wymiana {c.OtherPlayer}", c => $"dodaj {c.Card} {c.Card}"),
+        ["wymiana+"] = T(ChannelKind.Market, c =>
+        {
+            var other = c.World.Users[c.Random.Next(Math.Min(300, c.World.Users.Count))];
+            var wanted = other.Cards.Count > 0 ? other.Cards[c.Random.Next(other.Cards.Count)].ToString() : "-";
+            return $"wymiana+ <@{other.Id}> {c.Card} {wanted}";
+        }),
         ["barter"] = T(ChannelKind.Waifu, c => $"barter {c.Item}:1"),
         ["strona"] = T(ChannelKind.Command, "strona"),
         ["ilea"] = T(ChannelKind.Command, "ilea"),

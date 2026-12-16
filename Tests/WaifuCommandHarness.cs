@@ -105,11 +105,13 @@ namespace Artifacts
             return db;
         }
 
-        public async Task<string> RunAsync(ulong caller, Func<WaifuModule, Task> command, Waifu waifu = null)
+        public Sanakan.Services.Session.SessionManager NewSessions() => new Sanakan.Services.Session.SessionManager(_client, Mock.Of<IExecutor>(), new ListLogger());
+
+        public async Task<string> RunAsync(ulong caller, Func<WaifuModule, Task> command, Waifu waifu = null, Sanakan.Services.Session.SessionManager sessions = null)
         {
             waifu ??= new Waifu(null, null, null, new ListLogger(), null, null, null, Time, Shinden, Tags, Config);
             var module = new WaifuModule(waifu, null, new ListLogger(), new Lottery(Shinden),
-                new Sanakan.Services.Session.SessionManager(_client, Mock.Of<IExecutor>(), new ListLogger()), Config, null, null, Time, null, Shinden, Tags, new Expedition(Time))
+                sessions ?? NewSessions(), Config, null, null, Time, null, Shinden, Tags, new Expedition(Time))
             {
                 Config = Config,
                 Logger = new ListLogger(),

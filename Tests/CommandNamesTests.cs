@@ -36,6 +36,9 @@ namespace Artifacts
         [InlineData("karcianka", "karcianka")]
         [InlineData("karciankas", "karcianka")]
         [InlineData("karcianka- Karna", "karcianka-")]
+        [InlineData("wymiana Karna", "wymiana")]
+        [InlineData("wymiana+ Karna 101 201", "wymiana+")]
+        [InlineData("exchange+ Karna 101 201", "wymiana+")]
         public async Task LegacyAndNewCardCommands_ResolveOnlyToThemselves(string input, string expected)
         {
             var result = (await AllCommandsAsync()).Search(input);

@@ -3893,19 +3893,90 @@ namespace Sanakan.Modules
         [Remarks("Karna Ulubione"), RequireWaifuMarketChannel]
         public async Task ExchangeCardsAsync([Summary("nazwa użytkownika")] SocketGuildUser user2, [Summary("oznacza karty po wymianie podanym tagiem")] string tag = "")
         {
-            if (!string.IsNullOrEmpty(tag) && tag.Contains(" "))
+            using (var db = new Database.DatabaseContext(Config))
             {
-                await SafeReplyAsync("", embed: $"{Context.User.Mention} oznaczenie nie może zawierać spacji.".ToEmbedMessage(EMType.Error).Build());
+                var session = await PrepareExchangeAsync(db, user2, tag);
+                if (session == null) return;
+
+                await StartExchangeAsync(session, "");
+            }
+        }
+
+        [Command("wymiana+")]
+        [Alias("exchange+")]
+        [Summary("tworzy wymianę z gotową propozycją: twoje karty i karty, które chcesz od gracza (WID oddzielone przecinkami, - gdy nic), dalej jak przy zwykłej wymianie")]
+        [Remarks("Karna 101,102 201 Ulubione"), RequireWaifuMarketChannel]
+        public async Task ExchangeChosenCardsAsync([Summary("nazwa użytkownika")] SocketGuildUser user2, [Summary("WIDs twoich kart (oddzielone przecinkami, - gdy nic)")] string offered,
+            [Summary("WIDs kart, które chcesz od gracza (oddzielone przecinkami, - gdy nic)")] string wanted, [Summary("oznacza otrzymane karty podanym tagiem")] string tag = "")
+        {
+            var offeredIds = ExchangeSession.ParseCardList(offered);
+            var wantedIds = ExchangeSession.ParseCardList(wanted);
+            // "101 102 201" without commas would make the last WID the tag
+            if (offeredIds == null || wantedIds == null || (tag.Length > 0 && tag.All(char.IsDigit)))
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} podaj WID kart oddzielone przecinkami albo - gdy dana strona nic nie daje.".ToEmbedMessage(EMType.Error).Build());
                 return;
             }
 
+            if (offeredIds.Count + wantedIds.Count == 0)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} podaj co najmniej jedną kartę.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                var session = await PrepareExchangeAsync(db, user2, tag);
+                if (session == null) return;
+
+                var (p1, p2) = (session.P1, session.P2);
+                var mine = ExchangeSession.CheckCards(offeredIds, await ExchangeSession.LoadOfferedCardsAsync(db, p1.User.Id, offeredIds),
+                    p2.Dbuser.GameDeck, _time, out var notMine, out var blockedMine);
+                var theirs = ExchangeSession.CheckCards(wantedIds, await ExchangeSession.LoadOfferedCardsAsync(db, p2.User.Id, wantedIds),
+                    p1.Dbuser.GameDeck, _time, out var notTheirs, out var blockedTheirs);
+
+                var problems = new List<string>();
+                if (notMine.Count > 0) problems.Add($"nie masz kart: {string.Join(", ", notMine)}");
+                if (notTheirs.Count > 0) problems.Add($"{p2.User.Mention} nie ma kart: {string.Join(", ", notTheirs)}");
+                var blocked = blockedMine.Concat(blockedTheirs).ToList();
+                if (blocked.Count > 0) problems.Add($"tych kart nie można teraz wymienić: {string.Join(", ", blocked)}");
+
+                if (problems.Count == 0)
+                {
+                    if ((long)await db.CountCardsAsync(p1.User.Id) - mine.Count + theirs.Count > p1.Dbuser.GameDeck.MaxNumberOfCards)
+                        problems.Add("nie masz miejsca na otrzymywane karty");
+                    if ((long)await db.CountCardsAsync(p2.User.Id) - theirs.Count + mine.Count > p2.Dbuser.GameDeck.MaxNumberOfCards)
+                        problems.Add($"{p2.User.Mention} nie ma miejsca na otrzymywane karty");
+                }
+
+                if (problems.Count > 0)
+                {
+                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie można utworzyć wymiany:\n{string.Join("\n", problems.Select(x => $"• {x}"))}".TrimToLength().ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
+
+                p1.Cards = mine;
+                p2.Cards = theirs;
+                await StartExchangeAsync(session, $"{p2.User.Mention}, {p1.User.Mention} proponuje Ci wymianę.");
+            }
+        }
+
+        // checks shared by both ways of starting an exchange; null when the refusal was already sent
+        private async Task<ExchangeSession> PrepareExchangeAsync(Database.DatabaseContext db, SocketGuildUser user2, string tag)
+        {
+            if (!string.IsNullOrEmpty(tag) && tag.Contains(" "))
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} oznaczenie nie może zawierać spacji.".ToEmbedMessage(EMType.Error).Build());
+                return null;
+            }
+
             var user1 = Context.User as SocketGuildUser;
-            if (user1 == null) return;
+            if (user1 == null) return null;
 
             if (user1.Id == user2.Id)
             {
                 await SafeReplyAsync("", embed: $"{user1.Mention} wymiana z samym sobą?".ToEmbedMessage(EMType.Error).Build());
-                return;
+                return null;
             }
 
             var session = new ExchangeSession(user1, user2, _config, _time, _tags);
@@ -3913,51 +3984,52 @@ namespace Sanakan.Modules
             if (_session.SessionExist(session))
             {
                 await SafeReplyAsync("", embed: $"{user1.Mention} Ty lub twój partner znajdujecie się obecnie w trakcie wymiany.".ToEmbedMessage(EMType.Error).Build());
-                return;
+                return null;
             }
 
-            using (var db = new Database.DatabaseContext(Config))
+            var duser1 = await db.GetUserWithDeckAsync(user1.Id);
+            var duser2 = await db.GetUserWithDeckAsync(user2.Id);
+            if (duser1 == null || duser2 == null)
             {
-                var duser1 = await db.GetUserWithDeckAsync(user1.Id);
-                var duser2 = await db.GetUserWithDeckAsync(user2.Id);
-                if (duser1 == null || duser2 == null)
-                {
-                    await SafeReplyAsync("", embed: "Jeden z graczy nie posiada profilu!".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                if (duser1.IsBlacklisted || duser2.IsBlacklisted)
-                {
-                    await SafeReplyAsync("", embed: "Jeden z graczy znajduje się na czarnej liście!".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                session.P1 = new PlayerInfo
-                {
-                    Tag = tag,
-                    User = user1,
-                    Dbuser = duser1,
-                    Accepted = false,
-                    CustomString = "",
-                    Cards = new List<Card>()
-                };
-
-                session.P2 = new PlayerInfo
-                {
-                    Tag = "",
-                    User = user2,
-                    Dbuser = duser2,
-                    Accepted = false,
-                    CustomString = "",
-                    Cards = new List<Card>()
-                };
-
-                var msg = await SafeReplyAsync("", embed: session.BuildEmbed());
-                await msg.AddReactionsAsync(session.StartReactions);
-                session.Message = msg;
-
-                await _session.TryAddSession(session);
+                await SafeReplyAsync("", embed: "Jeden z graczy nie posiada profilu!".ToEmbedMessage(EMType.Error).Build());
+                return null;
             }
+
+            if (duser1.IsBlacklisted || duser2.IsBlacklisted)
+            {
+                await SafeReplyAsync("", embed: "Jeden z graczy znajduje się na czarnej liście!".ToEmbedMessage(EMType.Error).Build());
+                return null;
+            }
+
+            session.P1 = new PlayerInfo
+            {
+                Tag = tag,
+                User = user1,
+                Dbuser = duser1,
+                Accepted = false,
+                CustomString = "",
+                Cards = new List<Card>()
+            };
+
+            session.P2 = new PlayerInfo
+            {
+                Tag = "",
+                User = user2,
+                Dbuser = duser2,
+                Accepted = false,
+                CustomString = "",
+                Cards = new List<Card>()
+            };
+            return session;
+        }
+
+        private async Task StartExchangeAsync(ExchangeSession session, string text)
+        {
+            var msg = await SafeReplyAsync(text, embed: session.BuildEmbed());
+            await msg.AddReactionsAsync(session.StartReactions);
+            session.Message = msg;
+
+            await _session.TryAddSession(session);
         }
 
         [Command("barter")]

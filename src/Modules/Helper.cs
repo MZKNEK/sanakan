@@ -110,7 +110,8 @@ namespace Sanakan.Modules
                 }
             }
 
-            await SafeReplyAsync(_helper.GivePublicHelp(listPrefix));
+            foreach (var message in _helper.GivePublicHelp(listPrefix))
+                await SafeReplyAsync(message);
         }
 
         [Command("ktoto", RunMode = RunMode.Async)]
