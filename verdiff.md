@@ -1,10 +1,11 @@
-# 1.5.1.21
+# 1.5.1.22
 
-Data: 2026-12-16
+Data: 2026-12-17
 
-- Dodano polecenie `wymiana+`, w którym od razu podaje się gracza, swoje karty, karty, które chce się od niego dostać, i opcjonalnie oznaczenie dla otrzymanych kart; bot od razu sprawdza, czy wymiana jest możliwa, i otwiera ją z wpisanymi kartami, a dalej można dodawać karty, zablokować dodawanie i zaakceptować wymianę jak zwykle.
-- Zmieniono listę poleceń w pomocy tak, że gdy jest za długa na jedną wiadomość, bot wysyła ją w kilku częściach zamiast nie odpowiadać.
-
-## Techniczne
-
-- Naprawiono możliwe luki bezpieczeństwa przez aktualizację używanych komponentów.
+- Dodano pod podglądem postaci reakcje: 🔍 pokazuje, kto ma karty tej postaci, 🙋 pokazuje, kto ma ją na liście życzeń, a 💚 dodaje ją do Twojej listy życzeń.
+- Dodano pod podglądem anime i mangi reakcje: 🙋 pokazuje, kto ma ten tytuł na liście życzeń, a 💚 dodaje go do Twojej listy życzeń.
+- Dodano pod podglądem reakcji krótką legendę; reakcje działają przez 2 minuty tylko dla osoby, która wyświetliła podgląd, a poza kanałem gry odpowiedź przychodzi na PW.
+- Dodano pod podglądem postaci, anime i mangi przycisk Alter, który otwiera wyszukiwarkę kart tej postaci lub tytułu.
+- Dodano polecenie `kcp`, które pokazuje, kto ma daną postać na liście życzeń, po podaniu jej ID zamiast numeru karty.
+- Zmieniono podgląd anime i mangi tak, że przy bardzo długim opisie i wielu tagach tekst jest skracany, zamiast przekraczać limit wiadomości.
+- Naprawiono brak odpowiedzi przy wyświetlaniu postaci lub tytułu, gdy Shinden nie odpowiada; teraz bot o tym informuje.
