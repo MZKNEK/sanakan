@@ -392,7 +392,8 @@ namespace Sanakan
                 .AddSingleton<Api.ITokenAttemptGuard>(_apiGuard)
                 .AddSingleton<Services.Fun>()
                 .AddSingleton<Services.LandManager>()
-                .AddSingleton<Services.PocketWaifu.Lottery>();
+                .AddSingleton<Services.PocketWaifu.Lottery>()
+                .AddSingleton<Services.PocketWaifu.SearchPreview>();
         }
     }
 }

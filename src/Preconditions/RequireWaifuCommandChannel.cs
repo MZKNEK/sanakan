@@ -1,5 +1,6 @@
 ﻿#pragma warning disable 1591
 
+using Discord;
 using Discord.Commands;
 using Discord.WebSocket;
 using Sanakan.Config;
@@ -17,26 +18,41 @@ namespace Sanakan.Preconditions
             var user = context.User as SocketGuildUser;
             if (user == null) return PreconditionResult.FromSuccess();
 
-            await Task.CompletedTask;
-
             var config = (IConfig)services.GetService(typeof(IConfig));
+            var (allowed, firstChannel) = await CheckAsync(config, context.Guild.Id, context.Channel.Id, user);
+            if (allowed) return PreconditionResult.FromSuccess();
+
+            var channel = await context.Guild.GetTextChannelAsync(firstChannel);
+            return PreconditionResult.FromError($"To polecenie działa na kanale {channel?.Mention}");
+        }
+
+        // for actions started without a command, e.g. reactions under a message
+        public static async Task<bool> IsAllowedAsync(IConfig config, IMessageChannel channel, IUser user)
+        {
+            if (channel is not IGuildChannel guildChannel) return true;
+
+            var guildUser = user as IGuildUser ?? (channel as SocketGuildChannel)?.Guild.GetUser(user.Id);
+            return (await CheckAsync(config, guildChannel.GuildId, channel.Id, guildUser)).Allowed;
+        }
+
+        private static async Task<(bool Allowed, ulong FirstChannel)> CheckAsync(IConfig config, ulong guildId, ulong channelId, IGuildUser user)
+        {
             using (var db = new Database.DatabaseContext(config))
             {
-                var gConfig = await db.GetCachedGuildFullConfigAsync(context.Guild.Id);
-                if (gConfig == null) return PreconditionResult.FromSuccess();
+                var gConfig = await db.GetCachedGuildFullConfigAsync(guildId);
+                if (gConfig == null) return (true, 0);
 
                 if (!gConfig?.WaifuConfig?.CommandChannels.IsNullOrEmpty() ?? false)
                 {
-                    if (gConfig.WaifuConfig.CommandChannels.Any(x => x.Channel == context.Channel.Id))
-                        return PreconditionResult.FromSuccess();
+                    if (gConfig.WaifuConfig.CommandChannels.Any(x => x.Channel == channelId))
+                        return (true, 0);
 
-                    if (user.GuildPermissions.Administrator)
-                        return PreconditionResult.FromSuccess();
+                    if (user?.GuildPermissions.Administrator ?? false)
+                        return (true, 0);
 
-                    var channel = await context.Guild.GetTextChannelAsync(gConfig.WaifuConfig.CommandChannels.First().Channel);
-                    return PreconditionResult.FromError($"To polecenie działa na kanale {channel?.Mention}");
+                    return (false, gConfig.WaifuConfig.CommandChannels.First().Channel);
                 }
-                return PreconditionResult.FromSuccess();
+                return (true, 0);
             }
         }
     }

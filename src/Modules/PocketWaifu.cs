@@ -44,6 +44,9 @@ namespace Sanakan.Modules
         private ILogger _logger;
         private IConfig _config;
         private Waifu _waifu;
+        private SearchPreview _searchPreview;
+
+        private SearchPreview Search => _searchPreview ??= new SearchPreview(_config, _time, _waifu, _helepr, _executor, _shinden, _session, _logger);
 
         public PocketWaifu(Waifu waifu, Sden.ShindenClient client, ILogger logger, Lottery lottery,
             SessionManager session, IConfig config, IExecutor executor, Services.Helper helper,
@@ -76,22 +79,19 @@ namespace Sanakan.Modules
         // a list that fits one page stays on the channel, longer ones go to DM in pages Discord renders fully
         private async Task SendWhoWantsAsync(string header, List<string> users)
         {
-            var reserve = DiscordLimits.CountElements(header) + 2;
-            var pages = DiscordLimits.Paginate(users, reserve, maxLength: DiscordLimits.SafeDescriptionLength - header.Length - 20);
+            var pages = SearchPreview.WhoWantsPages(header, users);
             if (pages.Count <= 1)
             {
-                await SafeReplyAsync("", embed: $"{header}\n\n{string.Join('\n', users)}".ToEmbedMessage(EMType.Info).Build());
+                await SafeReplyAsync("", embed: pages[0]);
                 return;
             }
 
             try
             {
                 var dm = await Context.User.CreateDMChannelAsync();
-                for (int i = 0; i < pages.Count; i++)
+                foreach (var page in pages)
                 {
-                    var page = $"**[{i + 1}/{pages.Count}]:**\n\n{string.Join('\n', pages[i])}";
-                    if (i == 0) page = $"{header}\n{page}";
-                    await dm.SendMessageAsync("", embed: page.ToEmbedMessage(EMType.Info).Build());
+                    await dm.SendMessageAsync("", embed: page);
                     await Task.Delay(TimeSpan.FromSeconds(2));
                 }
                 await SafeReplyAsync("", embed: $"{Context.User.Mention} lista poszła na PW!".ToEmbedMessage(EMType.Success).Build());
@@ -2417,43 +2417,38 @@ namespace Sanakan.Modules
                     return;
                 }
 
-                // id order as before, when the wishes include made the query sort by deck; sorted here because SQLite cannot order by ulong
-                var wishlists = (await db.GameDecks.AsQueryable().AsNoTracking().Where(x => !x.WishlistIsPrivate).Include(x => x.User)
-                    .Where(x => x.Wishes.Any(c => c.Type == WishlistObjectType.Character && c.ObjectId == thisCards.Character)).ToListAsync()).OrderBy(x => x.Id).ToList();
-                var wCount = wishlists.Count;
-                var aCount = wishlists.Count(x => x.IsUserActive(_time.Now()));
-                if (hideInactive)
-                {
-                    wishlists = wishlists.Where(x => x.IsUserActive(_time.Now())).ToList();
-                }
-                if (wishlists.Count < 1)
+                var (users, count) = await Search.GetWhoWantsAsync(thisCards.Character, thisCards.Name, showNames, hideInactive, Context.Guild);
+                if (count < 1)
                 {
                     await SafeReplyAsync("", embed: $"Nikt nie chce tej karty.".ToEmbedMessage(EMType.Error).Build());
-                }
-                else
-                {
-                    var usersStr = await _waifu.GetWhoWantsCardsStringAsync(wishlists, showNames, Context.Guild);
-                    await SendWhoWantsAsync($"**{thisCards.GetNameWithUrl()} chcą ({wishlists.Count}):**", usersStr);
+                    return;
                 }
 
-                var exe = new Executable($"kc-check-{thisCards.Character}", new Func<Task>(async () =>
-                {
-                    try
-                    {
-                    using (var dbs = new Database.DatabaseContext(_config))
-                    {
-                        _ = await dbs.CreateOrChangeWishlistCountByAsync(thisCards.Character, thisCards.Name, wCount, aCount, true);
-                        await dbs.SaveChangesAsync();
-                    }
-                    }
-                    catch (Exception ex)
-                    {
-                        // the player's action already succeeded, only the wishlist counter failed
-                        _logger.LogError($"Waifu: wishlist count {thisCards.Character}: {ex}");
-                    }
-                }));
-                await _executor.TryAdd(exe, TimeSpan.FromSeconds(1));
+                await SendWhoWantsAsync(SearchPreview.WhoWantsHeader(thisCards.GetNameWithUrl(), count), users);
             }
+        }
+
+        [Command("kto chce postać", RunMode = RunMode.Async)]
+        [Alias("who wants character", "kto chce postac", "kcp", "wwc")]
+        [Summary("wyszukuje na listach życzeń użytkowników danej postaci")]
+        [Remarks("51 tak"), RequireWaifuCommandChannel]
+        public async Task WhoWantsCharacterAsync([Summary("id postaci na shinden")] ulong id, [Summary("czy zamienić oznaczenia na nicki?")] bool showNames = false, [Summary("czy ukryć nieaktywnych użytkowników?")] bool hideInactive = false)
+        {
+            var charInfo = await _shinden.GetCharacterInfoAsync(id);
+            if (charInfo == null)
+            {
+                await SafeReplyAsync("", embed: CharacterNotFound(id).ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            var (users, count) = await Search.GetWhoWantsAsync(id, charInfo.ToString(), showNames, hideInactive, Context.Guild);
+            if (count < 1)
+            {
+                await SafeReplyAsync("", embed: SearchPreview.NobodyWantsCharacter.ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            await SendWhoWantsAsync(SearchPreview.WhoWantsHeader($"[{charInfo}]({charInfo.CharacterUrl})", count), users);
         }
 
         [Command("napraw tytuł")]
@@ -2522,22 +2517,14 @@ namespace Sanakan.Modules
                 return;
             }
 
-            using (var db = new Database.DatabaseContext(Config))
+            var (users, count) = await Search.GetWhoWantsTitleAsync(id, showNames, hideInactive, Context.Guild);
+            if (count < 1)
             {
-                var wishlists = db.GameDecks.AsQueryable().AsSplitQuery().Include(x => x.Wishes).Include(x => x.User).Where(x => !x.WishlistIsPrivate && x.Wishes.Any(c => c.Type == WishlistObjectType.Title && c.ObjectId == id)).ToList();
-                if (hideInactive)
-                {
-                    wishlists = wishlists.Where(x => x.IsUserActive(_time.Now())).ToList();
-                }
-                if (wishlists.Count < 1)
-                {
-                    await SafeReplyAsync("", embed: $"Nikt nie ma tego tytułu wpisanego na listę życzeń.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                var usersStr = await _waifu.GetWhoWantsCardsStringAsync(wishlists, showNames, Context.Guild);
-                await SendWhoWantsAsync($"**Karty z {response.Body.Title} chcą ({wishlists.Count}):**", usersStr);
+                await SafeReplyAsync("", embed: SearchPreview.NobodyWantsTitle.ToEmbedMessage(EMType.Error).Build());
+                return;
             }
+
+            await SendWhoWantsAsync(SearchPreview.TitleWhoWantsHeader(response.Body.Title, count), users);
         }
 
         [Command("wyzwól")]
@@ -3699,35 +3686,21 @@ namespace Sanakan.Modules
                 return;
             }
 
-            using (var db = new Database.DatabaseContext(Config))
+            var msgs = await Search.GetCardsAsync(charInfo, Context.Guild, showNames, showShindenUrl, onlyScalpels, groupByUser, hideInactive);
+            if (msgs == null)
             {
-                var cards = await db.Cards.Include(x => x.Tags).Include(x => x.GameDeck).ThenInclude(x => x.User).Where(x => x.Character == id).AsNoTracking().FromCacheAsync(db, $"character-cards-{id}", new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1) }, CacheTags.Character(id));
-
-                if (hideInactive)
-                    cards = cards.Where(x => x.GameDeck.IsUserActive(_time.Now()));
-
-                if (onlyScalpels)
-                    cards = cards.Where(x => !string.IsNullOrEmpty(x.CustomImage));
-
-                if (groupByUser)
-                    cards = cards.OrderBy(x => x.GameDeckId);
-
-                if (cards.IsNullOrEmpty())
-                {
-                    await SafeReplyAsync("", embed: $"Nie odnaleziono kart {charInfo}".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                var msgs = await _waifu.GetWaifuFromCharacterSearchResult($"[{charInfo}]({charInfo.CharacterUrl}) posiadają:", cards, !showNames, Context.Guild, showShindenUrl);
-                if (msgs.Count == 1)
-                {
-                    await SafeReplyAsync("", embed: msgs.First());
-                    return;
-                }
-
-                var res = await _helepr.SendEmbedsOnDMAsync(Context.User, msgs);
-                await SafeReplyAsync("", embed: res.ToEmbedMessage($"{Context.User.Mention} ").Build());
+                await SafeReplyAsync("", embed: SearchPreview.NoCards(charInfo).ToEmbedMessage(EMType.Error).Build());
+                return;
             }
+
+            if (msgs.Count == 1)
+            {
+                await SafeReplyAsync("", embed: msgs.First());
+                return;
+            }
+
+            var res = await _helepr.SendEmbedsOnDMAsync(Context.User, msgs);
+            await SafeReplyAsync("", embed: res.ToEmbedMessage($"{Context.User.Mention} ").Build());
         }
 
         [Command("ulubione", RunMode = RunMode.Async)]

@@ -33,6 +33,8 @@ namespace Artifacts
         public Dictionary<ulong, Newtonsoft.Json.Linq.JObject> TitleInfos { get; } = new Dictionary<ulong, Newtonsoft.Json.Linq.JObject>();
         // titles answered with 500 by title/{id}/info
         public HashSet<ulong> FailingTitleInfos { get; } = new HashSet<ulong>();
+        // character id -> "first last" name answered by character/{id}
+        public Dictionary<ulong, string> Characters { get; } = new Dictionary<ulong, string>();
         public int TitleCharactersRequests => _titleCharactersRequests;
         private int _titleCharactersRequests;
 
@@ -52,6 +54,14 @@ namespace Artifacts
                     }));
                     ctx.Response.ContentType = "application/json";
                     await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(list.ToString()));
+                }
+                else if (System.Text.RegularExpressions.Regex.Match(ctx.Request.Url.AbsolutePath, @"/character/(\d+)$") is { Success: true } ch
+                    && Characters.TryGetValue(ulong.Parse(ch.Groups[1].Value), out var characterName))
+                {
+                    ctx.Response.ContentType = "application/json";
+                    var names = characterName.Split(' ', 2);
+                    var body = new Newtonsoft.Json.Linq.JObject { ["character_id"] = ch.Groups[1].Value, ["first_name"] = names[0], ["last_name"] = names.Length > 1 ? names[1] : "" };
+                    await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(body.ToString()));
                 }
                 else if (System.Text.RegularExpressions.Regex.Match(ctx.Request.Url.AbsolutePath, @"/title/(\d+)/characters$") is { Success: true } m)
                 {
@@ -107,11 +117,12 @@ namespace Artifacts
 
         public Sanakan.Services.Session.SessionManager NewSessions() => new Sanakan.Services.Session.SessionManager(_client, Mock.Of<IExecutor>(), new ListLogger());
 
-        public async Task<string> RunAsync(ulong caller, Func<WaifuModule, Task> command, Waifu waifu = null, Sanakan.Services.Session.SessionManager sessions = null)
+        public async Task<string> RunAsync(ulong caller, Func<WaifuModule, Task> command, Waifu waifu = null, Sanakan.Services.Session.SessionManager sessions = null,
+            IExecutor executor = null)
         {
             waifu ??= new Waifu(null, null, null, new ListLogger(), null, null, null, Time, Shinden, Tags, Config);
             var module = new WaifuModule(waifu, null, new ListLogger(), new Lottery(Shinden),
-                sessions ?? NewSessions(), Config, null, null, Time, null, Shinden, Tags, new Expedition(Time))
+                sessions ?? NewSessions(), Config, executor, null, Time, null, Shinden, Tags, new Expedition(Time))
             {
                 Config = Config,
                 Logger = new ListLogger(),

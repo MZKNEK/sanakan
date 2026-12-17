@@ -27,6 +27,13 @@ namespace Artifacts
             return message;
         }
 
+        public static SocketReaction Reaction(IEmote emote)
+        {
+            var reaction = (SocketReaction)FormatterServices.GetUninitializedObject(typeof(SocketReaction));
+            SetField(reaction, "<Emote>k__BackingField", emote);
+            return reaction;
+        }
+
         private static void SetField(object target, string name, object value)
         {
             for (var type = target.GetType(); type != null; type = type.BaseType)

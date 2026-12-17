@@ -24,13 +24,15 @@ namespace Sanakan.Modules
         private Services.Shinden _shinden;
         private SessionManager _session;
         private ISystemTime _time;
+        private Services.PocketWaifu.SearchPreview _search;
 
-        public Shinden(Shden.ShindenClient client, SessionManager session, Services.Shinden shinden, ISystemTime time)
+        public Shinden(Shden.ShindenClient client, SessionManager session, Services.Shinden shinden, ISystemTime time, Services.PocketWaifu.SearchPreview search)
         {
             _shclient = client;
             _session = session;
             _shinden = shinden;
             _time = time;
+            _search = search;
         }
 
         [Command("odcinki", RunMode = RunMode.Async)]
@@ -79,7 +81,7 @@ namespace Sanakan.Modules
         [Remarks("Soul Eater")]
         public async Task SearchAnimeAsync([Summary("tytuł")][Remainder]string title)
         {
-            await _shinden.SendSearchInfoAsync(Context, title, Shden.QuickSearchType.Anime);
+            await _shinden.SendSearchInfoAsync(Context, title, Shden.QuickSearchType.Anime, _search);
         }
 
         [Command("manga", RunMode = RunMode.Async)]
@@ -88,7 +90,7 @@ namespace Sanakan.Modules
         [Remarks("Gintama")]
         public async Task SearchMangaAsync([Summary("tytuł")][Remainder]string title)
         {
-            await _shinden.SendSearchInfoAsync(Context, title, Shden.QuickSearchType.Manga);
+            await _shinden.SendSearchInfoAsync(Context, title, Shden.QuickSearchType.Manga, _search);
         }
 
         [Command("postać", RunMode = RunMode.Async)]
@@ -97,7 +99,7 @@ namespace Sanakan.Modules
         [Remarks("Gintoki")]
         public async Task SearchCharacterAsync([Summary("imię")][Remainder]string name)
         {
-            var session = new SearchSession(Context.User, _shclient, _shinden);
+            var session = new SearchSession(Context.User, _shclient, _shinden) { Preview = _search };
             if (_session.SessionExist(session)) return;
 
             var response = await _shclient.Search.CharacterAsync(name);
@@ -116,8 +118,7 @@ namespace Sanakan.Modules
 
             if (list.Count == 1)
             {
-                var info = await _shinden.GetCharacterInfoAsync(list.First().Id);
-                await SafeReplyAsync("", false, info.ToEmbed());
+                await _search.SendCharacterPreviewAsync(Context.Channel, Context.User, list.First().Id);
                 return;
             }
 

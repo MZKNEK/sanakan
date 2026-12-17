@@ -18,6 +18,7 @@ namespace Sanakan.Services.Session.Models
         public List<IQuickSearch> SList { get; set; }
         public List<IPersonSearch> PList { get; set; }
         public ShindenClient ShindenClient { get; set; }
+        public PocketWaifu.SearchPreview Preview { get; set; }
 
         public SearchSession(IUser owner, ShindenClient client, Shinden shinden) : base(owner)
         {
@@ -50,8 +51,7 @@ namespace Sanakan.Services.Session.Models
                 {
                     if (number > 0 && SList.Count >= number)
                     {
-                        var info = await _shinden.GetInfoFromTitleAsync(SList.ToArray()[number - 1].Id);
-                        await context.Channel.SendMessageAsync("", false, info.ToEmbed());
+                        await Preview.SendTitlePreviewAsync(context.Channel, context.User, SList.ToArray()[number - 1].Id);
                         await context.Message.DeleteAsync();
                         return true;
                     }
@@ -60,8 +60,7 @@ namespace Sanakan.Services.Session.Models
                 {
                     if (number > 0 && PList.Count >= number)
                     {
-                        var info = await _shinden.GetCharacterInfoAsync(PList.ToArray()[number - 1].Id);
-                        await context.Channel.SendMessageAsync("", false, info.ToEmbed());
+                        await Preview.SendCharacterPreviewAsync(context.Channel, context.User, PList.ToArray()[number - 1].Id);
                         await context.Message.DeleteAsync();
                         return true;
                     }

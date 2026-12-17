@@ -383,13 +383,13 @@ namespace Sanakan.Services
             return pages.Select(x => x.ToEmbedMessage(EMType.Info).Build()).ToArray();
         }
 
-        public async Task SendSearchInfoAsync(SocketCommandContext context, string title, QuickSearchType type)
+        public async Task SendSearchInfoAsync(SocketCommandContext context, string title, QuickSearchType type, PocketWaifu.SearchPreview preview)
         {
             var customTitle = title.ToLower().Replace(" ", "");
             if (_customNames.ContainsKey(customTitle))
                 title = _customNames[customTitle];
 
-            var session = new SearchSession(context.User, _shClient, this);
+            var session = new SearchSession(context.User, _shClient, this) { Preview = preview };
             if (_session.SessionExist(session)) return;
 
             var res = await QuickSearchAsync(title, type);
@@ -408,8 +408,7 @@ namespace Sanakan.Services
 
             if (list.Count == 1)
             {
-                var info = await GetInfoFromTitleAsync(list.First().Id);
-                await context.Channel.SendMessageAsync("", false, info.ToEmbed());
+                await preview.SendTitlePreviewAsync(context.Channel, context.User, list.First().Id);
             }
             else
             {
