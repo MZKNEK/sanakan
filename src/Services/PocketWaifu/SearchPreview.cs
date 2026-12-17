@@ -68,6 +68,29 @@ namespace Sanakan.Services.PocketWaifu
             _ => WishlistEmote,
         };
 
+        public static string LabelFor(PreviewAction action) => action switch
+        {
+            PreviewAction.Cards => "karty",
+            PreviewAction.WhoWants => "kto chce",
+            _ => "dodaj do listy życzeń",
+        };
+
+        public static string Legend(PreviewAction[] actions)
+            => $"Reakcje ({PreviewSession.PreviewTimeoutMs / 60000} min): {string.Join(" · ", actions.Select(x => $"{EmoteFor(x)} {LabelFor(x)}"))}";
+
+        // the legend goes under what the footer already says (e.g. the airing dates of a title)
+        public static Embed WithLegend(Embed embed, PreviewAction[] actions)
+        {
+            var builder = embed.ToEmbedBuilder();
+            var footer = builder.Footer?.Text;
+            builder.Footer = new EmbedFooterBuilder
+            {
+                Text = string.IsNullOrEmpty(footer) ? Legend(actions) : $"{footer}\n{Legend(actions)}",
+                IconUrl = builder.Footer?.IconUrl,
+            };
+            return builder.FitToEmbedLimit().Build();
+        }
+
         public static PreviewAction? ActionFor(IEmote emote)
             => emote == null ? null : CharacterActions.Select(x => (PreviewAction?)x).FirstOrDefault(x => EmoteFor(x.Value).Equals(emote));
 
@@ -251,10 +274,10 @@ namespace Sanakan.Services.PocketWaifu
             Func<PreviewAction, IMessageChannel, IUser, Task> run)
         {
             var alter = new ComponentBuilder().WithButton("Alter", style: ButtonStyle.Link, url: alterUrl).Build();
-            var msg = await channel.SendMessageAsync("", embed: embed, components: alter);
+            var msg = await channel.SendMessageAsync("", embed: WithLegend(embed, actions), components: alter);
             if (msg == null) return;
 
-            var session = new PreviewSession(user, msg, actions, run);
+            var session = new PreviewSession(user, msg, actions, run, embed);
             await _sessions.KillSessionIfExistAsync(session);
             await _sessions.TryAddSession(session);
 

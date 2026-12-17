@@ -8,7 +8,9 @@ namespace Sanakan.Extensions
 {
     public static class ICharacterInfoExtension
     {
-        public static Embed ToEmbed(this ICharacterInfo info)
+        public static Embed ToEmbed(this ICharacterInfo info) => info.ToEmbedBuilder().FitToEmbedLimit().Build();
+
+        public static EmbedBuilder ToEmbedBuilder(this ICharacterInfo info)
         {
             return new EmbedBuilder()
             {
@@ -18,7 +20,7 @@ namespace Sanakan.Extensions
                 ImageUrl = info.PictureUrl,
                 Fields = info.GetFields(),
                 Url = info.CharacterUrl,
-            }.Build();
+            };
         }
 
         public static List<EmbedFieldBuilder> GetFields(this ICharacterInfo info)

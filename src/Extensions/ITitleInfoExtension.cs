@@ -9,27 +9,29 @@ namespace Sanakan.Extensions
 {
     public static class ITitleInfoExtension
     {
-        public static Embed ToEmbed(this ITitleInfo info)
+        public static Embed ToEmbed(this ITitleInfo info) => info.ToEmbedBuilder()?.FitToEmbedLimit().Build();
+
+        public static EmbedBuilder ToEmbedBuilder(this ITitleInfo info)
         {
             if (info is IAnimeTitleInfo iam)
             {
-                return iam.ToEmbed();
+                return iam.ToEmbedBuilder();
             }
-            return (info as IMangaTitleInfo)?.ToEmbed();
+            return (info as IMangaTitleInfo)?.ToEmbedBuilder();
         }
 
-        public static Embed ToEmbed(this IAnimeTitleInfo info)
+        public static EmbedBuilder ToEmbedBuilder(this IAnimeTitleInfo info)
         {
             return new EmbedBuilder()
             {
                 Title = info.Title.TrimToLength(EmbedBuilder.MaxTitleLength),
-                Description = info.Description.Content.TrimToLength(1500),
+                Description = info.Description?.Content.TrimToLength(1500),
                 ThumbnailUrl = info.CoverUrl,
                 Color = EMType.Info.Color(),
                 Fields = info.GetFields(),
                 Footer = info.GetFooter(),
                 Url = info.AnimeUrl,
-            }.Build();
+            };
         }
 
         public static EmbedFooterBuilder GetFooter(this ITitleInfo info)
@@ -214,18 +216,18 @@ namespace Sanakan.Extensions
             return fields;
         }
 
-        public static Embed ToEmbed(this IMangaTitleInfo info)
+        public static EmbedBuilder ToEmbedBuilder(this IMangaTitleInfo info)
         {
             return new EmbedBuilder()
             {
                 Title = info.Title.TrimToLength(EmbedBuilder.MaxTitleLength),
-                Description = info.Description.Content.TrimToLength(1500),
+                Description = info.Description?.Content.TrimToLength(1500),
                 ThumbnailUrl = info.CoverUrl,
                 Color = EMType.Info.Color(),
                 Fields = info.GetFields(),
                 Footer = info.GetFooter(),
                 Url = info.MangaUrl,
-            }.Build();
+            };
         }
     }
 }

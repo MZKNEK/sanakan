@@ -138,6 +138,98 @@ namespace Artifacts
             => Assert.Equal("https://alter.sanakan.pl/cards/search?q=91&mode=charId&sort=11&dir=desc", SearchPreview.AlterCharacterCardsUrl(91));
 
         [Fact]
+        public void Legend_ExplainsTheReactionsBelowTheExistingFooter()
+        {
+            Assert.Equal("Reakcje (2 min): 🔍 karty · 🙋 kto chce · 💚 dodaj do listy życzeń", SearchPreview.Legend(SearchPreview.CharacterActions));
+            Assert.Equal("Reakcje (2 min): 🙋 kto chce · 💚 dodaj do listy życzeń", SearchPreview.Legend(SearchPreview.TitleActions));
+
+            var character = new EmbedBuilder { Title = "Gintoki", Description = "opis", ImageUrl = "https://example.com/a.jpg", Url = "https://shinden.pl/character/51" }
+                .AddField("Płeć", "Mężczyzna", true).Build();
+            var withLegend = SearchPreview.WithLegend(character, SearchPreview.CharacterActions);
+            Assert.Equal(SearchPreview.Legend(SearchPreview.CharacterActions), withLegend.Footer?.Text);
+            Assert.Equal(character.Title, withLegend.Title);
+            Assert.Equal(character.Description, withLegend.Description);
+            Assert.Equal(character.Image?.Url, withLegend.Image?.Url);
+            Assert.Equal(character.Url, withLegend.Url);
+            Assert.Equal("Mężczyzna", Assert.Single(withLegend.Fields).Value);
+
+            var title = new EmbedBuilder { Title = "Gintama", Footer = new EmbedFooterBuilder { Text = "4/4/2006 - 3/25/2010" } }.Build();
+            Assert.Equal($"4/4/2006 - 3/25/2010\n{SearchPreview.Legend(SearchPreview.TitleActions)}",
+                SearchPreview.WithLegend(title, SearchPreview.TitleActions).Footer?.Text);
+        }
+
+        [Fact]
+        public void FitToEmbedLimit_ShortensTheLongestTextsAndKeepsTheShortOnes()
+        {
+            var small = new EmbedBuilder { Title = "T", Description = "opis" }.AddField("a", "b");
+            Assert.Equal("opis", small.FitToEmbedLimit().Description);
+
+            var byDescription = new EmbedBuilder { Description = new string('d', 4000) }.AddField("a", new string('f', 1000)).AddField("b", new string('g', 1000));
+            byDescription.FitToEmbedLimit();
+            Assert.Equal(EmbedBuilder.MaxEmbedLength, byDescription.Length);
+            Assert.EndsWith("...", byDescription.Description);
+            Assert.Equal(1000, byDescription.Fields[0].Value.ToString().Length);
+
+            var byFields = new EmbedBuilder { Description = "krótki" };
+            for (var i = 0; i < 8; i++)
+                byFields.AddField($"pole {i}", new string('x', 1000 - i));
+            byFields.FitToEmbedLimit();
+            Assert.True(byFields.Length <= EmbedBuilder.MaxEmbedLength);
+            Assert.Equal("krótki", byFields.Description);
+            byFields.Build();
+        }
+
+        [Fact]
+        public async Task Previews_FitDiscordLimitsWithTheLegendEvenForHeavilyTaggedTitles()
+        {
+            var categories = new Newtonsoft.Json.Linq.JObject();
+            for (var c = 0; c < 12; c++)
+            {
+                var items = new Newtonsoft.Json.Linq.JArray(Enumerable.Range(0, 80).Select(i => new Newtonsoft.Json.Linq.JObject
+                {
+                    ["tag_id"] = (c * 100 + i).ToString(), ["tag_name"] = $"Bardzo długi tag numer {i}", ["national_name"] = null,
+                }));
+                categories[$"cat{c}"] = new Newtonsoft.Json.Linq.JObject { ["name"] = $"Kategoria {c}", ["items"] = items };
+            }
+            _h.TitleInfos[Title] = new Newtonsoft.Json.Linq.JObject
+            {
+                ["title_id"] = Title.ToString(), ["type"] = "Anime", ["title"] = new string('G', 400),
+                ["description"] = new Newtonsoft.Json.Linq.JObject { ["description_id"] = "1", ["description"] = new string('o', 5000), ["lang_code"] = "pl" },
+                ["anime"] = new Newtonsoft.Json.Linq.JObject { ["anime_type"] = "TV", ["episodes"] = "201" },
+                ["title_other"] = new Newtonsoft.Json.Linq.JArray(Enumerable.Range(0, 100).Select(i => new Newtonsoft.Json.Linq.JObject { ["title"] = $"Inny tytuł {i}", ["lang"] = "en", ["title_type"] = "alternative" })),
+                ["tags"] = categories,
+            };
+            var title = await _h.Shinden.GetInfoFromTitleAsync(Title);
+
+            var embed = SearchPreview.WithLegend(title.ToEmbed(), SearchPreview.TitleActions);
+
+            Assert.True(embed.Length <= EmbedBuilder.MaxEmbedLength);
+            Assert.True(embed.Description.Length > 300, $"description cut to {embed.Description.Length}");
+            Assert.EndsWith(SearchPreview.Legend(SearchPreview.TitleActions), embed.Footer?.Text);
+            Assert.Contains(embed.Fields, x => x.Name == "Id" && x.Value == Title.ToString());
+
+            using (var db = await _h.CreateAsync()) { }
+            var character = SearchPreview.WithLegend((await _h.Shinden.GetCharacterInfoAsync(Character)).ToEmbed(), SearchPreview.CharacterActions);
+            Assert.True(character.Length <= EmbedBuilder.MaxEmbedLength);
+            Assert.Equal(SearchPreview.Legend(SearchPreview.CharacterActions), character.Footer?.Text);
+        }
+
+        [Fact]
+        public async Task PreviewSession_RemovesTheLegendWhenItEnds()
+        {
+            var message = new Mock<IUserMessage>();
+            var original = new EmbedBuilder { Title = "Gintama" }.Build();
+            var session = new PreviewSession(SocketTestObjects.User(14), message.Object, SearchPreview.TitleActions, (a, ch, u) => Task.CompletedTask, original);
+
+            await session.DisposeAsync();
+
+            var modify = Assert.Single(message.Invocations, x => x.Method.Name == "ModifyAsync");
+            var props = new MessageProperties();
+            ((Action<MessageProperties>)modify.Arguments[0])(props);
+            Assert.Same(original, props.Embed.Value);
+        }
+
+        [Fact]
         public void AlterLinkSearchesTheTitleAsText()
         {
             Assert.Equal("https://alter.sanakan.pl/cards/search?q=gintama+22&mode=text", SearchPreview.AlterTextSearchUrl("gintama 22"));

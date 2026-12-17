@@ -19,10 +19,12 @@ namespace Sanakan.Services.Session.Models
         private readonly IUserMessage _message;
         private readonly PreviewAction[] _actions;
         private readonly Func<PreviewAction, IMessageChannel, IUser, Task> _run;
+        private readonly Embed _embedWithoutLegend;
         private readonly HashSet<PreviewAction> _used = new HashSet<PreviewAction>();
         private readonly Lock _lock = new();
 
-        public PreviewSession(IUser owner, IUserMessage message, PreviewAction[] actions, Func<PreviewAction, IMessageChannel, IUser, Task> run) : base(owner)
+        public PreviewSession(IUser owner, IUserMessage message, PreviewAction[] actions, Func<PreviewAction, IMessageChannel, IUser, Task> run,
+            Embed embedWithoutLegend = null) : base(owner)
         {
             Event = ExecuteOn.ReactionAdded;
             RunMode = RunMode.Async;
@@ -31,6 +33,7 @@ namespace Sanakan.Services.Session.Models
             _message = message;
             _actions = actions;
             _run = run;
+            _embedWithoutLegend = embedWithoutLegend;
 
             OnExecute = ExecuteAction;
             OnDispose = DisposeAction;
@@ -60,6 +63,15 @@ namespace Sanakan.Services.Session.Models
 
         private async Task DisposeAction()
         {
+            if (_embedWithoutLegend != null)
+            {
+                try
+                {
+                    await _message.ModifyAsync(x => x.Embed = _embedWithoutLegend);
+                }
+                catch (Exception) { }
+            }
+
             foreach (var emote in _actions.Select(SearchPreview.EmoteFor))
             {
                 try
