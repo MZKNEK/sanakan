@@ -231,6 +231,49 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task SetTag_ChangesOnlyTheOwnTag_AndTheAcceptUsesIt()
+        {
+            await SeedAsync();
+            var offer = (await CreateAsync(First, Second, new ulong[] { 101 }, new ulong[] { 201 }, "konie")).Offer;
+            _h.Time.Value = _h.Time.Value.AddDays(1);
+
+            using (var db = _h.Open())
+                Assert.True((await SetTagAsync(db, _h.Time, offer.Id, Second, "nowe")).Ok);
+            var view = await ViewAsync(offer.Id);
+            Assert.Equal(("konie", "nowe", Second, 0, offer.UpdatedAt), (view.Offer.User1Tag, view.Offer.User2Tag, view.Offer.AwaitingUserId, view.Offer.Revision, view.Offer.UpdatedAt));
+
+            using (var db = _h.Open())
+                Assert.True((await SetTagAsync(db, _h.Time, offer.Id, First, "")).Ok);
+            Assert.Null((await ViewAsync(offer.Id)).Offer.User1Tag);
+
+            using (var db = _h.Open())
+            {
+                Assert.Equal(OfferError.BadTag, (await SetTagAsync(db, _h.Time, offer.Id, Second, "no we")).Error);
+                Assert.Equal(OfferError.NotFound, (await SetTagAsync(db, _h.Time, offer.Id, Third, "nowe")).Error);
+            }
+
+            Assert.True((await AcceptAsync(offer.Id, Second)).Ok);
+            using (var db = _h.Open())
+            {
+                var cards = await db.Cards.Include(x => x.Tags).AsNoTracking().ToDictionaryAsync(x => x.Id);
+                Assert.Equal("nowe", Assert.Single(cards[101].Tags).Name);
+                Assert.Empty(cards[201].Tags);
+                Assert.Equal(OfferError.Closed, (await SetTagAsync(db, _h.Time, offer.Id, Second, "nowe")).Error);
+            }
+        }
+
+        [Fact]
+        public async Task SetTag_IsRefusedForExpiredOffers()
+        {
+            await SeedAsync();
+            var offer = (await CreateAsync(First, Second, new ulong[] { 101 }, new ulong[0])).Offer;
+            _h.Time.Value = _h.Time.Value.AddDays(14);
+
+            using var db = _h.Open();
+            Assert.Equal(OfferError.Expired, (await SetTagAsync(db, _h.Time, offer.Id, Second, "nowe")).Error);
+        }
+
+        [Fact]
         public async Task Accept_MovesTheCards_TagsThem_AndRecordsTheExchange()
         {
             await SeedAsync();
@@ -495,21 +538,28 @@ namespace Artifacts
         {
             private readonly WaifuCommandHarness _h;
             public List<(ulong User, string Title, string Description)> Sent { get; } = new List<(ulong, string, string)>();
+            public List<(string Title, string Description)> Announced { get; } = new List<(string, string)>();
 
-            public TestController(WaifuCommandHarness h, Waifu waifu) : base(h.Config, h.Time, new FakeExecutor { RunImmediately = true }, waifu) => _h = h;
+            public TestController(WaifuCommandHarness h, Waifu waifu, SessionManager sessions)
+                : base(h.Config, h.Time, new FakeExecutor { RunImmediately = true }, waifu, h.Tags, sessions) => _h = h;
             protected override DatabaseContext CreateDatabaseContext() => _h.Open();
-            protected override string NameOf(ulong id) => $"gracz{id}";
+            protected override string NickOf(ulong id) => id == Third ? null : $"gracz{id}";
             protected override Task NotifyAsync(ulong userId, Embed embed)
             {
                 Sent.Add((userId, embed.Title, embed.Description));
                 return Task.CompletedTask;
             }
+            protected override Task AnnounceAsync(Embed embed)
+            {
+                Announced.Add((embed.Title, embed.Description));
+                return Task.CompletedTask;
+            }
         }
 
-        private TestController Api(ulong user)
+        private TestController Api(ulong user, SessionManager sessions = null)
         {
             var waifu = new Waifu(null, null, null, new ListLogger(), null, null, null, _h.Time, _h.Shinden, _h.Tags, _h.Config);
-            var controller = ControllerHarness.Attach(new TestController(_h, waifu));
+            var controller = ControllerHarness.Attach(new TestController(_h, waifu, sessions));
             controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("DiscordId", user.ToString()), new Claim("Player", "waifu_player") }, "test"));
             return controller;
         }
@@ -545,6 +595,91 @@ namespace Artifacts
             Assert.Contains("odrzuca Twoją ofertę", Assert.Single(maker.Sent.Skip(1)).Description);
             Assert.Empty(Value<List<UserCardOffer>>(await maker.GetOffersAsync()));
             Assert.Equal(409, (await maker.CloseOfferAsync(created.Id)).StatusOf());
+        }
+
+        [Fact]
+        public async Task Api_SetsTheOwnTag_WithoutPassingTheTurnOrNotifying()
+        {
+            await SeedAsync();
+            var created = Value<UserCardOffer>(await Api(First).CreateOfferAsync(new CardOfferRequest { Partner = Second.ToString(), Give = new List<ulong> { 101 }, Take = new List<ulong> { 201 } }));
+
+            var partner = Api(Second);
+            var tagged = Value<UserCardOffer>(await partner.SetOfferTagAsync(created.Id, new CardOfferTagChange { Tag = "nowe" }));
+            Assert.Equal(("nowe", 0, true), (tagged.Tag, tagged.Revision, tagged.YourTurn));
+            Assert.Empty(partner.Sent);
+            Assert.Null(Value<UserCardOffer>(await Api(First).GetOfferAsync(created.Id)).Tag);
+
+            Assert.Null(Value<UserCardOffer>(await partner.SetOfferTagAsync(created.Id, new CardOfferTagChange())).Tag);
+
+            var bad = Assert.IsType<ObjectResult>(await partner.SetOfferTagAsync(created.Id, new CardOfferTagChange { Tag = "no we" }));
+            Assert.Equal(400, bad.StatusCode);
+            Assert.Contains("bad_tag", Newtonsoft.Json.JsonConvert.SerializeObject(bad.Value));
+            Assert.Equal(400, (await partner.SetOfferTagAsync(created.Id, null)).StatusOf());
+            Assert.Equal(404, (await Api(Third).SetOfferTagAsync(created.Id, new CardOfferTagChange { Tag = "x" })).StatusOf());
+        }
+
+        [Fact]
+        public async Task Api_Accept_MovesTheCards_RecordsTheExchange_NotifiesAndAnnounces()
+        {
+            await SeedAsync();
+            var created = Value<UserCardOffer>(await Api(First).CreateOfferAsync(new CardOfferRequest { Partner = Second.ToString(), Give = new List<ulong> { 101, 102 }, Take = new List<ulong> { 201 }, Tag = "konie" }));
+
+            var partner = Api(Second);
+            var accepted = Value<UserCardOffer>(await partner.AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0, Tag = "nowe" }));
+
+            Assert.Equal((OfferState.Accepted, false, "nowe"), (accepted.State, accepted.YourTurn, accepted.Tag));
+            Assert.All(accepted.Take, x => Assert.Equal(CardProblem.None, x.Problem));
+            var dm = Assert.Single(partner.Sent);
+            Assert.Equal((First, $"✅ gracz{Second} przyjmuje Twoją ofertę #{created.Id}"), (dm.User, dm.Title));
+            var announced = Assert.Single(partner.Announced);
+            Assert.Equal($"🤝 Oferta #{created.Id} przyjęta, wymiana zakończona", announced.Title);
+            Assert.Contains("postać 101", announced.Description);
+            Assert.DoesNotContain("❌", announced.Description);
+
+            using var db = _h.Open();
+            var cards = await db.Cards.Include(x => x.Tags).AsNoTracking().ToDictionaryAsync(x => x.Id);
+            Assert.Equal((Second, Second, First), (cards[101].GameDeckId, cards[102].GameDeckId, cards[201].GameDeckId));
+            Assert.Equal("konie", Assert.Single(cards[201].Tags).Name);
+            Assert.All(new[] { cards[101], cards[102] }, x => Assert.Equal("nowe", Assert.Single(x.Tags).Name));
+            var exchange = await db.CardExchanges.AsNoTracking().SingleAsync();
+            Assert.Equal((First, Second, 2, 1, (ulong?)created.Id), (exchange.User1Id, exchange.User2Id, exchange.User1Gave, exchange.User2Gave, exchange.OfferId));
+            Assert.Equal(new[] { "gracz91", "gracz92" }, await db.PlayerNames.OrderBy(x => x.Name).Select(x => x.Name).ToListAsync());
+        }
+
+        [Fact]
+        public async Task Api_Accept_RefusesWithCodes_AndChangesNothing()
+        {
+            await SeedAsync((first, _, _) => Card(first, 102).Active = true);
+            var created = Value<UserCardOffer>(await Api(First).CreateOfferAsync(new CardOfferRequest { Partner = Second.ToString(), Give = new List<ulong> { 101 }, Take = new List<ulong> { 201 } }));
+            var blocked = Value<UserCardOffer>(await Api(First).CreateOfferAsync(new CardOfferRequest { Partner = Second.ToString(), Give = new List<ulong> { 102 } }));
+            var partner = Api(Second);
+
+            string Code(IActionResult result) => Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, object>>(
+                Newtonsoft.Json.JsonConvert.SerializeObject(Assert.IsType<ObjectResult>(result).Value))["code"].ToString();
+
+            Assert.Equal(400, (await partner.AcceptOfferAsync(created.Id, new CardOfferAccept())).StatusOf());
+            Assert.Equal("bad_tag", Code(await partner.AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0, Tag = "no we" })));
+            Assert.Equal("not_your_turn", Code(await Api(First).AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0 })));
+            Assert.Equal("changed", Code(await partner.AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 1 })));
+            Assert.Equal("not_found", Code(await Api(Third).AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0 })));
+            Assert.Equal("blocked", Code(await partner.AcceptOfferAsync(blocked.Id, new CardOfferAccept { Revision = 0 })));
+
+            using (var client = new Discord.WebSocket.DiscordSocketClient())
+            using (var sessions = new SessionManager(client, new FakeExecutor(), new ListLogger()))
+            {
+                sessions.Initialize(new EmptyServiceProvider());
+                Assert.True(await sessions.TryAddSession(new ExchangeSession(SocketTestObjects.User(Second), SocketTestObjects.User(Third), new FakeConfig(), new FixedTime(), null)));
+                Assert.Equal("in_exchange", Code(await Api(Second, sessions).AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0 })));
+            }
+
+            Assert.Empty(partner.Sent);
+            Assert.Empty(partner.Announced);
+            using var db = _h.Open();
+            Assert.Empty(await db.CardExchanges.ToListAsync());
+            Assert.Equal(First, (await db.Cards.SingleAsync(x => x.Id == 101)).GameDeckId);
+
+            Assert.Equal(OfferState.Accepted, Value<UserCardOffer>(await partner.AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0 })).State);
+            Assert.Equal("closed", Code(await partner.AcceptOfferAsync(created.Id, new CardOfferAccept { Revision = 0 })));
         }
 
         [Fact]

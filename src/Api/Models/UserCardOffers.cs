@@ -51,6 +51,32 @@ namespace Sanakan.Api.Models
     }
 
     /// <summary>
+    /// Przyjęcie oferty
+    /// </summary>
+    public class CardOfferAccept
+    {
+        /// <summary>
+        /// Numer wersji oferty, którą widział gracz (pole revision); gdy oferta zmieniła się od tamtej pory, przyjęcie jest odrzucane
+        /// </summary>
+        public int? Revision { get; set; }
+        /// <summary>
+        /// Oznaczenie (tag) dla otrzymanych kart, bez spacji; null lub pusty zostawia to zapisane w ofercie
+        /// </summary>
+        public string Tag { get; set; }
+    }
+
+    /// <summary>
+    /// Zmiana tylko Twojego oznaczenia w ofercie
+    /// </summary>
+    public class CardOfferTagChange
+    {
+        /// <summary>
+        /// Oznaczenie (tag) dla otrzymanych kart, bez spacji; null lub pusty je usuwa
+        /// </summary>
+        public string Tag { get; set; }
+    }
+
+    /// <summary>
     /// Oferta wymiany widziana z Twojej strony
     /// </summary>
     public class UserCardOffer
@@ -72,7 +98,7 @@ namespace Sanakan.Api.Models
         /// </summary>
         public string PartnerId { get; set; }
         /// <summary>
-        /// Czy oferta czeka na Twoją odpowiedź (przyjąć można tylko poleceniem na discordzie)
+        /// Czy oferta czeka na Twoją odpowiedź
         /// </summary>
         public bool YourTurn { get; set; }
         /// <summary>

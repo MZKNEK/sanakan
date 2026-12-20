@@ -226,6 +226,32 @@ namespace Sanakan.Services.PocketWaifu
             return new Result { Offer = offer, BlockedNow = check.BlockedNow };
         }
 
+        // only the player's own tag changes: the turn, revision and expiry stay; a null or empty tag removes it
+        public static async Task<Result> SetTagAsync(Database.DatabaseContext db, ISystemTime time, ulong offerId, ulong userId, string tag)
+        {
+            if (!ValidTag(tag))
+                return Result.Fail(OfferError.BadTag);
+
+            var offer = await db.CardOffers.AsQueryable().FirstOrDefaultAsync(x => x.Id == offerId);
+            var refused = Refuse(offer, userId, time.Now());
+            if (refused != null)
+                return refused;
+
+            var value = string.IsNullOrEmpty(tag) ? null : tag;
+            if (offer.User1Id == userId) offer.User1Tag = value;
+            else offer.User2Tag = value;
+
+            try
+            {
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Result.Fail(OfferError.Changed);
+            }
+            return new Result { Offer = offer };
+        }
+
         // the player whose turn it is declines, the other one withdraws the offer
         public static async Task<Result> CloseAsync(Database.DatabaseContext db, ISystemTime time, ulong offerId, ulong userId)
         {
@@ -313,6 +339,7 @@ namespace Sanakan.Services.PocketWaifu
                     record =>
                     {
                         record.OfferId = offer.Id;
+                        (offer.User1Tag, offer.User2Tag) = (tag1, tag2);
                         offer.Status = CardOfferStatus.Accepted;
                         offer.ClosedAt = time.Now();
                     });
