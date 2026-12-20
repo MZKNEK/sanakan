@@ -1,11 +1,12 @@
-# 1.5.1.22
+# 1.5.1.23
 
-Data: 2026-12-17
+Data: 2026-12-20
 
-- Dodano pod podglądem postaci reakcje: 🔍 pokazuje, kto ma karty tej postaci, 🙋 pokazuje, kto ma ją na liście życzeń, a 💚 dodaje ją do Twojej listy życzeń.
-- Dodano pod podglądem anime i mangi reakcje: 🙋 pokazuje, kto ma ten tytuł na liście życzeń, a 💚 dodaje go do Twojej listy życzeń.
-- Dodano pod podglądem reakcji krótką legendę; reakcje działają przez 2 minuty tylko dla osoby, która wyświetliła podgląd, a poza kanałem gry odpowiedź przychodzi na PW.
-- Dodano pod podglądem postaci, anime i mangi przycisk Alter, który otwiera wyszukiwarkę kart tej postaci lub tytułu.
-- Dodano polecenie `kcp`, które pokazuje, kto ma daną postać na liście życzeń, po podaniu jej ID zamiast numeru karty.
-- Zmieniono podgląd anime i mangi tak, że przy bardzo długim opisie i wielu tagach tekst jest skracany, zamiast przekraczać limit wiadomości.
-- Naprawiono brak odpowiedzi przy wyświetlaniu postaci lub tytułu, gdy Shinden nie odpowiada; teraz bot o tym informuje.
+- Dodano oferty wymiany: polecenie `oferta` składa graczowi propozycję kart, która czeka na jego odpowiedź do 14 dni, a gracz dostaje o niej wiadomość prywatną od bota.
+- Dodano polecenie `oferta przyjmij`, które po potwierdzeniu reakcją od razu wymienia karty z oferty; wymiana trafia do historii wymian.
+- Dodano polecenie `oferta zmień`, którym każda strona może zmienić karty w ofercie, po czym oferta czeka na odpowiedź drugiej strony.
+- Dodano polecenia `oferta pokaż`, `oferta odrzuć` (również do wycofania własnej oferty) i `oferty`, które wysyła na PW listę otwartych ofert.
+- Dodano oznaczanie ofert jako nieważnych, gdy któraś karta zniknie lub zmieni właściciela; karty chwilowo zablokowane (np. niewymienialne albo w talii) tylko wstrzymują przyjęcie oferty.
+- Dodano na stronie i w aplikacjach możliwość przeglądania, składania, zmieniania i odrzucania ofert; przyjąć ofertę można tylko poleceniem na Discordzie.
+- Dodano na stronie i w aplikacjach wyszukiwanie kart do wymiany z wybranym graczem: jego karty z Twojej listy życzeń i Twoje karty z jego listy, wraz z oznaczeniami i informacją, czy kartę można teraz oddać.
+- Zmieniono listę postaci z tytułu na stronie i w aplikacjach tak, że zawiera też nazwę tytułu.
