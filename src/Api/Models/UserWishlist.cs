@@ -123,6 +123,25 @@ namespace Sanakan.Api.Models
     }
 
     /// <summary>
+    /// Tytuł z postaciami
+    /// </summary>
+    public class UserTitleCharacters
+    {
+        /// <summary>
+        /// Id tytułu na shinden
+        /// </summary>
+        public ulong Id { get; set; }
+        /// <summary>
+        /// Nazwa tytułu (null, gdy shinden nie podał informacji o tytule)
+        /// </summary>
+        public string Title { get; set; }
+        /// <summary>
+        /// Postacie z tytułu
+        /// </summary>
+        public List<UserTitleCharacter> Characters { get; set; }
+    }
+
+    /// <summary>
     /// Postać z tytułu
     /// </summary>
     public class UserTitleCharacter

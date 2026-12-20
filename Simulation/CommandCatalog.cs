@@ -75,6 +75,17 @@ public static class CommandCatalog
             var wanted = other.Cards.Count > 0 ? other.Cards[c.Random.Next(other.Cards.Count)].ToString() : "-";
             return $"wymiana+ <@{other.Id}> {c.Card} {wanted}";
         }),
+        ["oferta"] = T(ChannelKind.Market, c =>
+        {
+            var other = c.World.Users[c.Random.Next(Math.Min(300, c.World.Users.Count))];
+            var wanted = other.Cards.Count > 0 ? other.Cards[c.Random.Next(other.Cards.Count)].ToString() : "-";
+            return $"oferta <@{other.Id}> {c.Card} {wanted}";
+        }),
+        ["oferta zmień"] = T(ChannelKind.Market, c => $"oferta zmień {c.Random.Next(1, 40)} {c.Card} -"),
+        ["oferta pokaż"] = T(ChannelKind.Market, c => $"oferta pokaż {c.Random.Next(1, 40)}"),
+        ["oferta przyjmij"] = T(ChannelKind.Market, c => $"oferta przyjmij {c.Random.Next(1, 40)}"),
+        ["oferta odrzuć"] = T(ChannelKind.Market, c => $"oferta odrzuć {c.Random.Next(1, 40)}"),
+        ["oferty"] = T(ChannelKind.Command, "oferty"),
         ["barter"] = T(ChannelKind.Waifu, c => $"barter {c.Item}:1"),
         ["strona"] = T(ChannelKind.Command, "strona"),
         ["ilea"] = T(ChannelKind.Command, "ilea"),

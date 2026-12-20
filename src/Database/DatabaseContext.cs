@@ -95,6 +95,8 @@ namespace Sanakan.Database
         public DbSet<ProfilePicture> ProfilePictures { get; set; }
         public DbSet<AccountTransfer> AccountTransfers { get; set; }
         public DbSet<LazyPlayer> LazyPlayers { get; set; }
+        public DbSet<CardOffer> CardOffers { get; set; }
+        public DbSet<CardOfferCard> CardOfferCards { get; set; }
 
         public const string PictureKindSql = "CASE WHEN CustomImage IS NULL THEN (CASE WHEN Image IS NULL THEN 0 ELSE 1 END) ELSE (CASE WHEN IsAnimatedImage THEN 3 ELSE 2 END) END";
         public const string CursedSql = "CASE WHEN Curse <> 0 THEN 1 ELSE 0 END";
@@ -648,6 +650,22 @@ namespace Sanakan.Database
             modelBuilder.Entity<AccountTransfer>(entity =>
             {
                 entity.HasKey(e => e.Id);
+            });
+
+            modelBuilder.Entity<CardOffer>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.User1Id, e.Status });
+                entity.HasIndex(e => new { e.User2Id, e.Status });
+                entity.Property(e => e.User1Tag).HasMaxLength(100);
+                entity.Property(e => e.User2Tag).HasMaxLength(100);
+                entity.Property(e => e.Revision).IsConcurrencyToken();
+            });
+
+            modelBuilder.Entity<CardOfferCard>(entity =>
+            {
+                entity.HasKey(e => new { e.OfferId, e.CardId });
+                entity.HasOne(e => e.Offer).WithMany(e => e.Cards).HasForeignKey(e => e.OfferId).OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<LiftedPenalty>(entity =>

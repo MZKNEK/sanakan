@@ -3934,6 +3934,214 @@ namespace Sanakan.Modules
             }
         }
 
+        // both card lists of an offer, or null when the refusal was already sent
+        private async Task<(List<ulong> Mine, List<ulong> Theirs)?> ParseOfferCardsAsync(string mine, string theirs, string tag)
+        {
+            var mineIds = ExchangeSession.ParseCardList(mine);
+            var theirIds = ExchangeSession.ParseCardList(theirs);
+            // "101 102 201" without commas would make the last WID the tag
+            if (mineIds == null || theirIds == null || (tag.Length > 0 && tag.All(char.IsDigit)))
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} podaj WID kart oddzielone przecinkami albo - gdy dana strona nic nie daje.".ToEmbedMessage(EMType.Error).Build());
+                return null;
+            }
+            return (mineIds, theirIds);
+        }
+
+        private Task<IUserMessage> ReplyOfferErrorAsync(CardOffers.Result result, ulong partnerId)
+            => SafeReplyAsync("", embed: $"{Context.User.Mention} {CardOffers.Describe(result, partnerId)}".TrimToLength().ToEmbedMessage(EMType.Error).Build());
+
+        private static string BlockedNote(CardOffers.Result result) => result.BlockedNow.Count == 0 ? null
+            : $"Uwaga: tych kart nie można teraz wymienić (np. są niewymienialne, w talii, w klatce albo na wyprawie), trzeba to zmienić przed przyjęciem oferty: {string.Join(", ", result.BlockedNow)}";
+
+        private async Task<IUser> OfferUserAsync(ulong id) => (IUser)Context.Guild?.GetUser(id) ?? await CardOffers.ResolveUserAsync(Context.Client, id);
+
+        [Command("oferta")]
+        [Alias("offer")]
+        [Summary("składa graczowi ofertę wymiany, która czeka na jego odpowiedź do 14 dni: twoje karty i karty, które chcesz od gracza (WID oddzielone przecinkami, - gdy nic)")]
+        [Remarks("Karna 101,102 201 Ulubione"), RequireWaifuMarketChannel]
+        public async Task CreateCardOfferAsync([Summary("nazwa użytkownika")] SocketGuildUser user2, [Summary("WIDs twoich kart (oddzielone przecinkami, - gdy nic)")] string offered,
+            [Summary("WIDs kart, które chcesz od gracza (oddzielone przecinkami, - gdy nic)")] string wanted, [Summary("oznacza otrzymane karty podanym tagiem")] string tag = "")
+        {
+            var cards = await ParseOfferCardsAsync(offered, wanted, tag);
+            if (cards == null) return;
+
+            CardOffers.Result result;
+            CardOffers.OfferView view = null;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                result = await CardOffers.CreateAsync(db, _time, Context.User.Id, user2.Id, cards.Value.Mine, cards.Value.Theirs, tag);
+                if (result.Ok)
+                    view = await CardOffers.LoadViewAsync(db, _time, result.Offer.Id);
+            }
+
+            if (!result.Ok)
+            {
+                await ReplyOfferErrorAsync(result, user2.Id);
+                return;
+            }
+
+            var prefix = Config.Get().Prefix;
+            var sent = await CardOffers.NotifyAsync(user2, CardOffers.BuildEmbed(view, $"📨 Nowa oferta #{view.Offer.Id} od {Context.User.GetUserNickInGuild()}", prefix));
+            var notes = new[] { BlockedNote(result), sent ? null : $"Nie udało się wysłać PW, {user2.Mention} zobaczy ofertę w `{prefix}oferty`." };
+            await SafeReplyAsync("", embed: CardOffers.BuildEmbed(view, $"📨 Oferta #{view.Offer.Id} wysłana", prefix, string.Join("\n", notes.Where(x => x != null))));
+        }
+
+        [Command("oferta zmień")]
+        [Priority(1)]
+        [Alias("oferta zmien", "offer edit")]
+        [Summary("zmienia ofertę wymiany i przekazuje ją drugiej stronie do akceptacji: twoje karty i karty, które chcesz od gracza (WID oddzielone przecinkami, - gdy nic)")]
+        [Remarks("12 101,102 201"), RequireWaifuMarketChannel]
+        public async Task EditCardOfferAsync([Summary("numer oferty")] ulong id, [Summary("WIDs twoich kart (oddzielone przecinkami, - gdy nic)")] string offered,
+            [Summary("WIDs kart, które chcesz od gracza (oddzielone przecinkami, - gdy nic)")] string wanted, [Summary("oznacza otrzymane karty podanym tagiem")] string tag = "")
+        {
+            var cards = await ParseOfferCardsAsync(offered, wanted, tag);
+            if (cards == null) return;
+
+            CardOffers.Result result;
+            CardOffers.OfferView view = null;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                result = await CardOffers.EditAsync(db, _time, id, Context.User.Id, cards.Value.Mine, cards.Value.Theirs, tag);
+                if (result.Ok)
+                    view = await CardOffers.LoadViewAsync(db, _time, id);
+            }
+
+            if (!result.Ok)
+            {
+                var partner = result.Offer == null ? 0 : (result.Offer.User1Id == Context.User.Id ? result.Offer.User2Id : result.Offer.User1Id);
+                await ReplyOfferErrorAsync(result, partner);
+                return;
+            }
+
+            var prefix = Config.Get().Prefix;
+            var other = await OfferUserAsync(view.Other(Context.User.Id));
+            var sent = await CardOffers.NotifyAsync(other, CardOffers.BuildEmbed(view, $"✏️ {Context.User.GetUserNickInGuild()} zmienia ofertę #{id}, teraz Twoja kolej", prefix));
+            var notes = new[] { BlockedNote(result), sent ? null : $"Nie udało się wysłać PW, <@{view.Other(Context.User.Id)}> zobaczy zmianę w `{prefix}oferty`." };
+            await SafeReplyAsync("", embed: CardOffers.BuildEmbed(view, $"✏️ Oferta #{id} zmieniona", prefix, string.Join("\n", notes.Where(x => x != null))));
+        }
+
+        [Command("oferta pokaż")]
+        [Priority(1)]
+        [Alias("oferta pokaz", "offer show")]
+        [Summary("pokazuje ofertę wymiany z obecnym stanem kart")]
+        [Remarks("12"), RequireWaifuMarketChannel]
+        public async Task ShowCardOfferAsync([Summary("numer oferty")] ulong id)
+        {
+            CardOffers.OfferView view;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                view = await CardOffers.LoadViewAsync(db, _time, id);
+            }
+
+            if (view == null || (view.Offer.User1Id != Context.User.Id && view.Offer.User2Id != Context.User.Id))
+            {
+                await ReplyOfferErrorAsync(CardOffers.Result.Fail(CardOffers.OfferError.NotFound), 0);
+                return;
+            }
+
+            await SafeReplyAsync("", embed: CardOffers.BuildEmbed(view, null, Config.Get().Prefix));
+        }
+
+        [Command("oferta przyjmij")]
+        [Priority(1)]
+        [Alias("offer accept")]
+        [Summary("przyjmuje ofertę wymiany po potwierdzeniu, karty przechodzą od razu")]
+        [Remarks("12 Ulubione"), RequireWaifuMarketChannel]
+        public async Task AcceptCardOfferAsync([Summary("numer oferty")] ulong id, [Summary("oznacza otrzymane karty podanym tagiem")] string tag = "")
+        {
+            if (await BlockDuringExchangeAsync()) return;
+
+            if (!CardOffers.ValidTag(tag))
+            {
+                await ReplyOfferErrorAsync(CardOffers.Result.Fail(CardOffers.OfferError.BadTag), 0);
+                return;
+            }
+
+            CardOffers.OfferView view;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                view = await CardOffers.LoadViewAsync(db, _time, id);
+            }
+
+            var refused = CardOffers.CheckAccept(view, Context.User.Id);
+            if (refused != null)
+            {
+                await ReplyOfferErrorAsync(refused, view?.Other(Context.User.Id) ?? 0);
+                return;
+            }
+
+            var session = new AcceptSession(Context.User, null, Context.Client.CurrentUser);
+            await _session.KillSessionIfExistAsync(session);
+
+            var msg = await SafeReplyAsync("", embed: CardOffers.BuildEmbed(view, $"🤝 Czy przyjmujesz ofertę #{id}?", Config.Get().Prefix,
+                $"{Context.User.Mention} potwierdź reakcją ✅ albo anuluj ❌. Karty przejdą od razu.", showCommands: false));
+            if (msg == null) return;
+
+            await msg.AddReactionsAsync(session.StartReactions);
+            session.Actions = new AcceptCardOffer(Config, _time, _tags)
+            {
+                Message = msg,
+                User = Context.User,
+                Guild = Context.Guild,
+                Client = Context.Client,
+                View = view,
+                Tag = tag,
+            };
+            session.Message = msg;
+            await _session.TryAddSession(session);
+        }
+
+        [Command("oferta odrzuć")]
+        [Priority(1)]
+        [Alias("oferta odrzuc", "oferta anuluj", "offer decline", "offer cancel")]
+        [Summary("odrzuca ofertę wymiany albo wycofuje własną")]
+        [Remarks("12"), RequireWaifuMarketChannel]
+        public async Task CloseCardOfferAsync([Summary("numer oferty")] ulong id)
+        {
+            CardOffers.Result result;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                result = await CardOffers.CloseAsync(db, _time, id, Context.User.Id);
+            }
+
+            if (!result.Ok)
+            {
+                await ReplyOfferErrorAsync(result, 0);
+                return;
+            }
+
+            var offer = result.Offer;
+            var otherId = offer.User1Id == Context.User.Id ? offer.User2Id : offer.User1Id;
+            var declined = offer.Status == CardOfferStatus.Declined;
+            await CardOffers.NotifyAsync(await OfferUserAsync(otherId), $"{Context.User.GetUserNickInGuild()} {(declined ? "odrzuca Twoją ofertę" : "wycofuje ofertę")} #{offer.Id}."
+                .ToEmbedMessage(EMType.Info).Build());
+            await SafeReplyAsync("", embed: $"{Context.User.Mention} {(declined ? "odrzucono" : "wycofano")} ofertę #{offer.Id}.".ToEmbedMessage(EMType.Success).Build());
+        }
+
+        [Command("oferty", RunMode = RunMode.Async)]
+        [Alias("offers")]
+        [Summary("wysyła na PW listę otwartych ofert wymiany: złożonych i otrzymanych")]
+        [Remarks(""), RequireWaifuCommandChannel]
+        public async Task ShowCardOffersAsync()
+        {
+            List<CardOffers.OfferView> views;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                views = await CardOffers.LoadOpenAsync(db, _time, Context.User.Id);
+            }
+
+            if (views.Count == 0)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz otwartych ofert.".ToEmbedMessage(EMType.Info).Build());
+                return;
+            }
+
+            var rows = views.Select(x => CardOffers.ListRow(x, Context.User.Id)).Prepend($"Szczegóły: `{Config.Get().Prefix}oferta pokaż numer`");
+            var res = await _helepr.SendEmbedsOnDMAsync(Context.User, _helepr.BuildEmbedsFormTextRows(rows));
+            await SafeReplyAsync("", embed: res.ToEmbedMessage($"{Context.User.Mention} ").Build());
+        }
+
         // checks shared by both ways of starting an exchange; null when the refusal was already sent
         private async Task<ExchangeSession> PrepareExchangeAsync(Database.DatabaseContext db, SocketGuildUser user2, string tag)
         {

@@ -16,6 +16,8 @@ public static class ApiCatalog
     public sealed class Context
     {
         public SimUser User { get; init; }
+        // another random player, for the routes about two players (offers, matches)
+        public SimUser Partner { get; init; }
         public ulong Shinden { get; init; }
         public Random Random { get; init; }
     }
@@ -49,6 +51,14 @@ public static class ApiCatalog
         var accent = c.Random.Next(2) == 0 ? "\"accent\":\"#4fc3e8\",\"panels\":\"glass\"," : "";
         return $"{{\"v\":1,{accent}\"layers\":[{{\"t\":\"anime\",\"id\":1,\"x\":16,\"y\":182}},{{\"t\":\"manga\",\"id\":2,\"x\":16,\"y\":328}},"
             + "{\"t\":\"cards\",\"id\":3,\"x\":368,\"y\":182},{\"t\":\"rank\",\"id\":4,\"x\":163,\"y\":135}]}";
+    }
+
+    private static string OfferBody(Context c)
+    {
+        var partner = c.Partner ?? c.User;
+        var give = c.User.Cards.Count > 0 ? c.User.Cards[c.Random.Next(c.User.Cards.Count)].ToString() : "";
+        var take = partner.Cards.Count > 0 ? partner.Cards[c.Random.Next(partner.Cards.Count)].ToString() : "";
+        return $"{{\"partner\":\"{partner.Id}\",\"give\":[{give}],\"take\":[{take}]}}";
     }
 
     private static Template Player(string path) => new($"GET api/waifu/{path}", HttpMethod.Get, Auth.Player, _ => $"api/waifu/{path}");
@@ -99,6 +109,10 @@ public static class ApiCatalog
         // they end the bot, only for checking its exit code (ExitCodes.Update, ExitCodes.Stop)
         ["api:debug-update"] = new("POST api/Debug/update", HttpMethod.Post, Auth.Site, _ => "api/Debug/update"),
         ["api:debug-kill"] = new("POST api/Debug/kill", HttpMethod.Post, Auth.Site, _ => "api/Debug/kill"),
+        // only for --extra: card offers and wishlist matches between two players
+        ["api:offers"] = new("extra offers", HttpMethod.Get, Auth.Player, _ => "api/waifu/offers"),
+        ["api:offer-create"] = new("extra offer create", HttpMethod.Post, Auth.Player, _ => "api/waifu/offers", OfferBody),
+        ["api:matches"] = new("extra wishlist matches", HttpMethod.Get, Auth.Player, c => $"api/waifu/matches/{(c.Partner ?? c.User).Id}"),
         // only for --extra: the profile of layers for Profilator
         ["api:layers-catalog"] = new("extra profile catalog", HttpMethod.Get, Auth.Site, _ => "api/Profile/catalog"),
         ["api:layers-editor"] = new("extra profile editor", HttpMethod.Get, Auth.Site, c => $"api/Profile/discord/{c.User.Id}"),

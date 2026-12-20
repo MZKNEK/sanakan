@@ -223,10 +223,15 @@ namespace Artifacts
                 { ""many_id"": ""1"", ""character_id"": ""902"", ""first_name"": ""Mam"" },
                 { ""many_id"": ""2"", ""character_id"": ""700"", ""first_name"": ""Nie"", ""last_name"": ""mam"" } ]");
             _h.FailingTitles.Add(72);
+            _h.TitleInfos[70] = new Newtonsoft.Json.Linq.JObject
+            {
+                ["title_id"] = "70", ["type"] = "Anime", ["title"] = "Seria", ["anime"] = new Newtonsoft.Json.Linq.JObject { ["anime_type"] = "TV" }, ["tags"] = new Newtonsoft.Json.Linq.JArray(),
+            };
 
             var found = await NewPlayerController().GetTitleCharactersAsync(70);
-            var characters = Assert.IsType<List<UserTitleCharacter>>(Assert.IsType<OkObjectResult>(found).Value);
-            Assert.Equal(new (ulong, string, bool)[] { (902, "Mam", true), (700, "Nie mam", false) }, characters.Select(x => (x.Id, x.Name, x.Owned)));
+            var title = Assert.IsType<UserTitleCharacters>(Assert.IsType<OkObjectResult>(found).Value);
+            Assert.Equal((70ul, "Seria"), (title.Id, title.Title));
+            Assert.Equal(new (ulong, string, bool)[] { (902, "Mam", true), (700, "Nie mam", false) }, title.Characters.Select(x => (x.Id, x.Name, x.Owned)));
 
             // the same cache as the wishlist and the bot
             Assert.Equal(200, (await NewPlayerController().GetTitleCharactersAsync(70)).StatusOf());

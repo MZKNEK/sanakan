@@ -20,6 +20,8 @@ namespace Sanakan.Database.Models.Analytics
         public ulong? MessageId { get; set; }
         // read back from an old exchange message; an offer of more than 12 cards has no cards listed
         public bool Imported { get; set; }
+        // the accepted offer, for exchanges made from an offer instead of the exchange message
+        public ulong? OfferId { get; set; }
 
         public virtual ICollection<CardExchangeCard> Cards { get; set; } = new List<CardExchangeCard>();
     }

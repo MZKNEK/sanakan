@@ -146,6 +146,10 @@ namespace Sanakan.Api.Models
         /// </summary>
         public bool Proposed { get; set; }
         /// <summary>
+        /// Id przyjętej oferty, gdy wymiana powstała z oferty (null dla zwykłej wymiany)
+        /// </summary>
+        public ulong? OfferId { get; set; }
+        /// <summary>
         /// Partner wymiany
         /// </summary>
         public ExchangePlayer Partner { get; set; }
@@ -176,6 +180,7 @@ namespace Sanakan.Api.Models
                 Id = x.Id,
                 Date = x.Date,
                 Proposed = proposed,
+                OfferId = x.OfferId,
                 Partner = player(partner),
                 GivenCount = proposed ? x.User1Gave : x.User2Gave,
                 ReceivedCount = proposed ? x.User2Gave : x.User1Gave,

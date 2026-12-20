@@ -454,55 +454,67 @@ namespace Sanakan.Services.Session.Models
             return cards;
         }
 
-        private async Task<string> FinalizeExchangeAsync(Database.DatabaseContext db)
+        private Task<string> FinalizeExchangeAsync(Database.DatabaseContext db)
+            => FinalizeAsync(db, _time, _tags,
+                new ExchangeSide(P1.User.Id, P1.Cards.Select(c => c.Id).ToList(), P1.Tag, P1.User.GetUserNickInGuild()),
+                new ExchangeSide(P2.User.Id, P2.Cards.Select(c => c.Id).ToList(), P2.Tag, P2.User.GetUserNickInGuild()),
+                record => record.MessageId = Message?.Id);
+
+        // one player of an exchange: the cards they give and the tag they put on the cards they receive
+        public record ExchangeSide(ulong UserId, IReadOnlyList<ulong> CardIds, string Tag, string Name);
+
+        // moves the cards both ways and records the exchange; returns why it was refused, or null when it was done.
+        // beforeSave can add more changes that are saved together with the exchange.
+        public static async Task<string> FinalizeAsync(Database.DatabaseContext db, ISystemTime time, TagHelper tags, ExchangeSide side1, ExchangeSide side2,
+            Action<Database.Models.Analytics.CardExchange> beforeSave = null)
         {
-            var user1 = await db.GetUserOrCreateWithCardsAsync(P1.User.Id, _time, P1.Cards.Select(c => c.Id).ToArray());
-            var user2 = await db.GetUserOrCreateWithCardsAsync(P2.User.Id, _time, P2.Cards.Select(c => c.Id).ToArray());
+            var user1 = await db.GetUserOrCreateWithCardsAsync(side1.UserId, time, side1.CardIds.ToArray());
+            var user2 = await db.GetUserOrCreateWithCardsAsync(side2.UserId, time, side2.CardIds.ToArray());
             // both decks are recalculated from their active cards
             await db.LoadCardsAsync(user1.GameDeck, x => x.Active);
             await db.LoadCardsAsync(user2.GameDeck, x => x.Active);
-            var cards1 = P1.Cards.Select(c => user1.GetCard(c.Id)).ToList();
-            var cards2 = P2.Cards.Select(c => user2.GetCard(c.Id)).ToList();
+            var cards1 = side1.CardIds.Select(id => user1.GetCard(id)).ToList();
+            var cards2 = side2.CardIds.Select(id => user2.GetCard(id)).ToList();
             await db.LoadWishesForCardsAsync(user2.GameDeck, cards1.Where(x => x != null));
             await db.LoadWishesForCardsAsync(user1.GameDeck, cards2.Where(x => x != null));
 
             if (user1.IsBlacklisted || user2.IsBlacklisted)
                 return "Wymiana anulowana: jeden z graczy znajduje się na czarnej liście.";
 
-            if (cards1.Any(c => !CanGive(c, user2.GameDeck, _time)) || cards2.Any(c => !CanGive(c, user1.GameDeck, _time)))
+            if (cards1.Any(c => !CanGive(c, user2.GameDeck, time)) || cards2.Any(c => !CanGive(c, user1.GameDeck, time)))
                 return "Wymiana anulowana: co najmniej jedna z oferowanych kart nie może już zostać wymieniona.";
 
             if ((long)await db.CountCardsAsync(user1.Id) - cards1.Count + cards2.Count > user1.GameDeck.MaxNumberOfCards
                 || (long)await db.CountCardsAsync(user2.Id) - cards2.Count + cards1.Count > user2.GameDeck.MaxNumberOfCards)
                 return "Wymiana anulowana: jeden z graczy nie ma wystarczająco miejsca na otrzymywane karty.";
 
-            var u1Data = (user1, Math.Max(cards1.Count, 1), await db.GetTagAsync(_tags, P1.Tag, P1.User.Id), P1.User.GetUserNickInGuild());
-            var u2Data = (user2, Math.Max(cards2.Count, 1), await db.GetTagAsync(_tags, P2.Tag, P2.User.Id), P2.User.GetUserNickInGuild());
+            var u1Data = (user1, Math.Max(cards1.Count, 1), await db.GetTagAsync(tags, side1.Tag, side1.UserId), side1.Name);
+            var u2Data = (user2, Math.Max(cards2.Count, 1), await db.GetTagAsync(tags, side2.Tag, side2.UserId), side2.Name);
 
             foreach (var card in cards1)
-                await card.ExchangeWithAsync(u1Data, u2Data, db, _time);
+                await card.ExchangeWithAsync(u1Data, u2Data, db, time);
 
             foreach (var card in cards2)
-                await card.ExchangeWithAsync(u2Data, u1Data, db, _time);
+                await card.ExchangeWithAsync(u2Data, u1Data, db, time);
 
             var record = new Database.Models.Analytics.CardExchange
             {
-                Date = _time.Now(),
+                Date = time.Now(),
                 User1Id = user1.Id,
                 User2Id = user2.Id,
                 User1Gave = cards1.Count,
                 User2Gave = cards2.Count,
-                MessageId = Message?.Id,
             };
             foreach (var card in cards1)
                 record.Cards.Add(new Database.Models.Analytics.CardExchangeCard { CardId = card.Id, FromUserId = user1.Id, ToUserId = user2.Id });
             foreach (var card in cards2)
                 record.Cards.Add(new Database.Models.Analytics.CardExchangeCard { CardId = card.Id, FromUserId = user2.Id, ToUserId = user1.Id });
+            beforeSave?.Invoke(record);
             db.CardExchanges.Add(record);
-            await ExchangeImport.RememberNamesAsync(db, new[] { (user1.Id, P1.User.GetUserNickInGuild(), _time.Now()), (user2.Id, P2.User.GetUserNickInGuild(), _time.Now()) });
+            await ExchangeImport.RememberNamesAsync(db, new[] { (user1.Id, side1.Name, time.Now()), (user2.Id, side2.Name, time.Now()) });
 
             await db.SaveChangesAsync();
-            QueryCache.ExpireTag(new string[] { CacheTags.User(P1.User.Id), CacheTags.User(P2.User.Id) });
+            QueryCache.ExpireTag(new string[] { CacheTags.User(side1.UserId), CacheTags.User(side2.UserId) });
             return null;
         }
 

@@ -84,7 +84,7 @@ public sealed class ApiRunner : IDisposable
             }
             else
             {
-                context = new ApiCatalog.Context { User = _players[_random.Next(_players.Count)], Random = _random };
+                context = new ApiCatalog.Context { User = _players[_random.Next(_players.Count)], Partner = _players[_random.Next(_players.Count)], Random = _random };
             }
         }
         return SendAsync(name, template, context);

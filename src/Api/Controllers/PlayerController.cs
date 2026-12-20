@@ -210,22 +210,29 @@ namespace Sanakan.Api.Controllers
         private WishlistEditor Wishlist => new WishlistEditor(_time, _shinden);
 
         /// <summary>
-        /// Pobiera postacie z tytułu (dowolnego, nie tylko z listy życzeń) wraz z informacją, czy użytkownik ma już ich karty
+        /// Pobiera nazwę tytułu (dowolnego, nie tylko z listy życzeń) i jego postacie wraz z informacją, czy użytkownik ma już ich karty
         /// </summary>
         /// <param name="id">id tytułu na shinden</param>
         /// <response code="404">Title not found</response>
         /// <response code="503">Can't connect to shinden, retry after the Retry-After header</response>
-        [HttpGet("titles/{id}/characters"), ProducesResponseType(typeof(List<UserTitleCharacter>), 200)]
+        [HttpGet("titles/{id}/characters"), ProducesResponseType(typeof(UserTitleCharacters), 200)]
         public async Task<IActionResult> GetTitleCharactersAsync(ulong id)
         {
             if (!TryGetDiscordId(out var discordId))
                 return NoClaim();
 
+            var infoTask = _shinden.GetInfoFromTitleAsync(id);
             var (relations, notFound) = await _shinden.GetCharactersFromTitleWithStatusAsync(id);
+            var info = await infoTask;
             if (relations == null)
                 return notFound ? "Title not found!".ToResponse(404) : ApiResponses.ShindenUnavailable(Response);
 
-            return Ok(UserTitleCharacter.From(relations, await GetOwnedCharactersAsync(discordId)));
+            return Ok(new UserTitleCharacters
+            {
+                Id = id,
+                Title = info?.Title,
+                Characters = UserTitleCharacter.From(relations, await GetOwnedCharactersAsync(discordId)),
+            });
         }
 
         private async Task<HashSet<ulong>> GetOwnedCharactersAsync(ulong discordId)

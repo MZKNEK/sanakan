@@ -219,7 +219,7 @@ namespace Sanakan.Services
             using (var db = createDb())
             {
                 // exchanges recorded before the messages were stored with them; messages from then on are already counted
-                liveSince = await db.CardExchanges.AsNoTracking().Where(x => !x.Imported && x.MessageId == null)
+                liveSince = await db.CardExchanges.AsNoTracking().Where(x => !x.Imported && x.MessageId == null && x.OfferId == null)
                     .Select(x => (DateTime?)x.Date).MinAsync();
             }
 

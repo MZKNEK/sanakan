@@ -39,12 +39,33 @@ namespace Artifacts
         [InlineData("wymiana Karna", "wymiana")]
         [InlineData("wymiana+ Karna 101 201", "wymiana+")]
         [InlineData("exchange+ Karna 101 201", "wymiana+")]
+        [InlineData("oferta Karna 101 201", "oferta")]
+        [InlineData("offer Karna 101 201", "oferta")]
+        [InlineData("oferty", "oferty")]
         public async Task LegacyAndNewCardCommands_ResolveOnlyToThemselves(string input, string expected)
         {
             var result = (await AllCommandsAsync()).Search(input);
 
             Assert.True(result.IsSuccess);
             Assert.All(result.Commands, x => Assert.Equal(expected, x.Command.Name));
+        }
+
+        // "oferta" also matches by its name, but its user argument does not parse, so the subcommand runs
+        [Theory]
+        [InlineData("oferta przyjmij 12 konie", "oferta przyjmij")]
+        [InlineData("offer accept 12", "oferta przyjmij")]
+        [InlineData("oferta zmień 12 101 -", "oferta zmień")]
+        [InlineData("oferta zmien 12 101 -", "oferta zmień")]
+        [InlineData("oferta pokaż 12", "oferta pokaż")]
+        [InlineData("oferta odrzuć 12", "oferta odrzuć")]
+        [InlineData("oferta anuluj 12", "oferta odrzuć")]
+        public async Task OfferSubcommands_AreFound(string input, string expected)
+        {
+            var result = (await AllCommandsAsync()).Search(input);
+
+            Assert.True(result.IsSuccess);
+            Assert.Contains(result.Commands, x => x.Command.Name == expected);
+            Assert.All(result.Commands, x => Assert.Contains(x.Command.Name, new[] { expected, "oferta" }));
         }
 
         [Theory]

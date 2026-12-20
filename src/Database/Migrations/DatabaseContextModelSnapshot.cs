@@ -70,6 +70,9 @@ namespace Sanakan.Database.Migrations
                     b.Property<ulong?>("MessageId")
                         .HasColumnType("bigint unsigned");
 
+                    b.Property<ulong?>("OfferId")
+                        .HasColumnType("bigint unsigned");
+
                     b.Property<int>("User1Gave")
                         .HasColumnType("int");
 
@@ -693,6 +696,72 @@ namespace Sanakan.Database.Migrations
                     b.HasIndex("GameDeckId", "Rarity", "FromFigure", "Quality", "RestartCnt");
 
                     b.ToTable("Cards");
+                });
+
+            modelBuilder.Entity("Sanakan.Database.Models.CardOffer", b =>
+                {
+                    b.Property<ulong>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint unsigned");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
+
+                    b.Property<ulong>("AwaitingUserId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ulong>("User1Id")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<string>("User1Tag")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<ulong>("User2Id")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<string>("User2Tag")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("User1Id", "Status");
+
+                    b.HasIndex("User2Id", "Status");
+
+                    b.ToTable("CardOffers");
+                });
+
+            modelBuilder.Entity("Sanakan.Database.Models.CardOfferCard", b =>
+                {
+                    b.Property<ulong>("OfferId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<ulong>("CardId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<ulong>("FromUserId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.HasKey("OfferId", "CardId");
+
+                    b.ToTable("CardOfferCards");
                 });
 
             modelBuilder.Entity("Sanakan.Database.Models.CardPvPStats", b =>
@@ -2083,6 +2152,17 @@ namespace Sanakan.Database.Migrations
                     b.Navigation("GameDeck");
                 });
 
+            modelBuilder.Entity("Sanakan.Database.Models.CardOfferCard", b =>
+                {
+                    b.HasOne("Sanakan.Database.Models.CardOffer", "Offer")
+                        .WithMany("Cards")
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Offer");
+                });
+
             modelBuilder.Entity("Sanakan.Database.Models.CardPvPStats", b =>
                 {
                     b.HasOne("Sanakan.Database.Models.GameDeck", "GameDeck")
@@ -2408,6 +2488,11 @@ namespace Sanakan.Database.Migrations
             modelBuilder.Entity("Sanakan.Database.Models.Card", b =>
                 {
                     b.Navigation("Relation");
+                });
+
+            modelBuilder.Entity("Sanakan.Database.Models.CardOffer", b =>
+                {
+                    b.Navigation("Cards");
                 });
 
             modelBuilder.Entity("Sanakan.Database.Models.Configuration.GuildOptions", b =>
