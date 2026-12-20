@@ -1,12 +1,7 @@
-# 1.5.1.23
+# 1.5.1.24
 
 Data: 2026-12-20
 
-- Dodano oferty wymiany: polecenie `oferta` składa graczowi propozycję kart, która czeka na jego odpowiedź do 14 dni, a gracz dostaje o niej wiadomość prywatną od bota.
-- Dodano polecenie `oferta przyjmij`, które po potwierdzeniu reakcją od razu wymienia karty z oferty; wymiana trafia do historii wymian.
-- Dodano polecenie `oferta zmień`, którym każda strona może zmienić karty w ofercie, po czym oferta czeka na odpowiedź drugiej strony.
-- Dodano polecenia `oferta pokaż`, `oferta odrzuć` (również do wycofania własnej oferty) i `oferty`, które wysyła na PW listę otwartych ofert.
-- Dodano oznaczanie ofert jako nieważnych, gdy któraś karta zniknie lub zmieni właściciela; karty chwilowo zablokowane (np. niewymienialne albo w talii) tylko wstrzymują przyjęcie oferty.
-- Dodano na stronie i w aplikacjach możliwość przeglądania, składania, zmieniania i odrzucania ofert; przyjąć ofertę można tylko poleceniem na Discordzie.
-- Dodano na stronie i w aplikacjach wyszukiwanie kart do wymiany z wybranym graczem: jego karty z Twojej listy życzeń i Twoje karty z jego listy, wraz z oznaczeniami i informacją, czy kartę można teraz oddać.
-- Zmieniono listę postaci z tytułu na stronie i w aplikacjach tak, że zawiera też nazwę tytułu.
+- Dodano na stronie i w aplikacjach możliwość przyjmowania ofert wymiany; karty przechodzą od razu, wymiana trafia do historii, druga strona dostaje wiadomość prywatną, a bot ogłasza wymianę na kanale rynku.
+- Dodano na stronie i w aplikacjach możliwość zmiany własnego oznaczenia dla kart otrzymanych z oferty bez zmieniania samej oferty i bez przekazywania jej drugiej stronie.
+- Naprawiono zapamiętywanie oznaczenia podanego przy przyjmowaniu oferty, dzięki czemu oferta pokazuje to oznaczenie, które faktycznie trafiło na karty.
