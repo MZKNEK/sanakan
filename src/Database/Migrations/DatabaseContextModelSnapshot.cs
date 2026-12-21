@@ -764,6 +764,39 @@ namespace Sanakan.Database.Migrations
                     b.ToTable("CardOfferCards");
                 });
 
+            modelBuilder.Entity("Sanakan.Database.Models.CardOfferRevision", b =>
+                {
+                    b.Property<ulong>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint unsigned");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
+
+                    b.Property<ulong>("AuthorId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ulong>("OfferId")
+                        .HasColumnType("bigint unsigned");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<string>("User1Cards")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("User2Cards")
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OfferId", "Revision");
+
+                    b.ToTable("CardOfferRevisions");
+                });
+
             modelBuilder.Entity("Sanakan.Database.Models.CardPvPStats", b =>
                 {
                     b.Property<ulong>("Id")
@@ -2156,6 +2189,17 @@ namespace Sanakan.Database.Migrations
                 {
                     b.HasOne("Sanakan.Database.Models.CardOffer", "Offer")
                         .WithMany("Cards")
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Offer");
+                });
+
+            modelBuilder.Entity("Sanakan.Database.Models.CardOfferRevision", b =>
+                {
+                    b.HasOne("Sanakan.Database.Models.CardOffer", "Offer")
+                        .WithMany()
                         .HasForeignKey("OfferId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

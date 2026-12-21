@@ -401,6 +401,7 @@ namespace Artifacts
                 var list = await LoadOpenAsync(db, _h.Time, First);
                 Assert.Equal(new[] { received.Id, sent.Id }, list.Select(x => x.Offer.Id));
                 Assert.Contains("twoja kolej", ListRow(list[0], First));
+                Assert.StartsWith($"**[#{received.Id}](https://alter.sanakan.pl/oferty/{received.Id})** od <@{Third}>", ListRow(list[0], First));
                 Assert.Contains($"czeka na <@{Second}>", ListRow(list[1], First));
             }
 
@@ -442,6 +443,42 @@ namespace Artifacts
             var untitled = WithAlterLink("gracz odrzuca Twoją ofertę #28.".ToEmbedMessage(EMType.Info).Build(), 28);
             Assert.Null(untitled.Url);
             Assert.Equal("[Otwórz ofertę #28](https://alter.sanakan.pl/oferty/28)", Assert.Single(untitled.Fields).Value);
+        }
+
+        // history
+
+        [Fact]
+        public async Task History_KeepsEveryVersionMadeByThePlayers()
+        {
+            await SeedAsync();
+            var start = _h.Time.Now();
+            var offer = (await CreateAsync(First, Second, new ulong[] { 101 }, new ulong[] { 201 })).Offer;
+            _h.Time.Value = start.AddHours(1);
+            await EditAsync(offer.Id, Second, new ulong[] { 201, 202 }, new ulong[] { 101 });
+            _h.Time.Value = start.AddHours(2);
+            await EditAsync(offer.Id, First, new ulong[] { 101, 102 }, new ulong[] { 202 });
+
+            // a refused edit, a tag change and accepting add no version
+            Assert.False((await EditAsync(offer.Id, Second, new ulong[] { 999 }, new ulong[] { 101 })).Ok);
+            using (var db = _h.Open())
+                Assert.True((await SetTagAsync(db, _h.Time, offer.Id, First, "konie")).Ok);
+            Assert.True((await AcceptAsync(offer.Id, Second)).Ok);
+
+            var history = Value<List<CardOfferVersion>>(await Api(First).GetOfferHistoryAsync(offer.Id));
+            Assert.Equal(new[] { 0, 1, 2 }, history.Select(x => x.Revision));
+            Assert.Equal(new[] { First.ToString(), Second.ToString(), First.ToString() }, history.Select(x => x.AuthorId));
+            Assert.Equal(new[] { true, false, true }, history.Select(x => x.ByYou));
+            Assert.Equal(new[] { start, start.AddHours(1), start.AddHours(2) }, history.Select(x => x.CreatedAt));
+            Assert.Equal(new[] { "101", "101", "101,102" }, history.Select(x => string.Join(",", x.Give.Select(c => c.Id))));
+            Assert.Equal(new[] { "201", "201,202", "202" }, history.Select(x => string.Join(",", x.Take.Select(c => c.Id))));
+            Assert.Equal("postać 202", history[1].Take[1].Name);
+
+            var partner = Value<List<CardOfferVersion>>(await Api(Second).GetOfferHistoryAsync(offer.Id));
+            Assert.Equal(new[] { false, true, false }, partner.Select(x => x.ByYou));
+            Assert.Equal("201,202", string.Join(",", partner[1].Give.Select(c => c.Id)));
+
+            Assert.Equal(404, (await Api(Third).GetOfferHistoryAsync(offer.Id)).StatusOf());
+            Assert.Equal(404, (await Api(First).GetOfferHistoryAsync(9999)).StatusOf());
         }
 
         // Discord commands

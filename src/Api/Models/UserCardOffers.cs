@@ -149,6 +149,44 @@ namespace Sanakan.Api.Models
     }
 
     /// <summary>
+    /// Wersja oferty z historii zmian, widziana z Twojej strony
+    /// </summary>
+    public class CardOfferVersion
+    {
+        /// <summary>
+        /// Numer wersji (0 - złożenie oferty)
+        /// </summary>
+        public int Revision { get; set; }
+        /// <summary>
+        /// Id gracza na discordzie, który złożył lub zmienił ofertę do tej postaci
+        /// </summary>
+        public string AuthorId { get; set; }
+        /// <summary>
+        /// Czy to Twoja wersja
+        /// </summary>
+        public bool ByYou { get; set; }
+        public DateTime CreatedAt { get; set; }
+        /// <summary>
+        /// Karty, które oddajesz w tej wersji
+        /// </summary>
+        public List<CardOfferCardInfo> Give { get; set; }
+        /// <summary>
+        /// Karty, które dostajesz w tej wersji
+        /// </summary>
+        public List<CardOfferCardInfo> Take { get; set; }
+
+        public static CardOfferVersion From(CardOffers.OfferVersion version, ulong userId, ulong partnerId) => new CardOfferVersion
+        {
+            Revision = version.Revision,
+            AuthorId = version.AuthorId.ToString(),
+            ByYou = version.AuthorId == userId,
+            CreatedAt = version.CreatedAt,
+            Give = version.From(userId).Select(CardOfferCardInfo.From).ToList(),
+            Take = version.From(partnerId).Select(CardOfferCardInfo.From).ToList(),
+        };
+    }
+
+    /// <summary>
     /// Karta w ofercie, według jej obecnego stanu
     /// </summary>
     public class CardOfferCardInfo

@@ -83,6 +83,30 @@ namespace Sanakan.Api.Controllers
         }
 
         /// <summary>
+        /// Pobiera historię zmian oferty, w której bierzesz udział: wersje od najstarszej, ostatnia to obecna treść
+        /// </summary>
+        /// <remarks>
+        /// Wersja powstaje tylko wtedy, gdy gracz składa albo zmienia ofertę; przyjęcie, odrzucenie, wycofanie i zmiana oznaczenia jej nie tworzą.
+        /// Karty są opisane według ich obecnego stanu. Ofertom zmienianym przed dodaniem historii brakuje wcześniejszych wersji (luki w numerach revision).
+        /// </remarks>
+        /// <param name="id">numer oferty</param>
+        /// <response code="404">Offer not found</response>
+        [HttpGet("offers/{id}/history"), ProducesResponseType(typeof(List<CardOfferVersion>), 200)]
+        public async Task<IActionResult> GetOfferHistoryAsync(ulong id)
+        {
+            if (!TryGetDiscordId(out var discordId))
+                return NoClaim();
+
+            using var db = CreateDatabaseContext();
+            var history = await CardOffers.LoadHistoryAsync(db, _time, id, discordId);
+            if (history is not { } found)
+                return Error(CardOffers.Result.Fail(CardOffers.OfferError.NotFound));
+
+            var partner = found.Offer.User1Id == discordId ? found.Offer.User2Id : found.Offer.User1Id;
+            return Ok(found.Versions.Select(x => CardOfferVersion.From(x, discordId, partner)).ToList());
+        }
+
+        /// <summary>
         /// Składa ofertę wymiany (najwyżej 50 kart, 20 otwartych ofert); gracz dostaje PW od bota
         /// </summary>
         /// <remarks>

@@ -173,6 +173,13 @@ namespace Artifacts
             Assert.True(HasSimpleIndex<LotteryResult>(ctx, nameof(LotteryResult.Date)));
             Assert.True(HasSimpleIndex<LotteryResult>(ctx, nameof(LotteryResult.WinnerId)));
         }
+
+        [Fact]
+        public void OfferHistory_IsReadByOffer()
+        {
+            var ctx = new SqliteContext();
+            Assert.True(HasCompositeIndex<CardOfferRevision>(ctx, nameof(CardOfferRevision.OfferId), nameof(CardOfferRevision.Revision)));
+        }
     }
 
     public class OffsetClampTests

@@ -44,4 +44,19 @@ namespace Sanakan.Database.Models
 
         public virtual CardOffer Offer { get; set; }
     }
+
+    // an earlier content of an offer, saved when it is edited; the current one stays in CardOffer
+    public class CardOfferRevision
+    {
+        public ulong Id { get; set; }
+        public ulong OfferId { get; set; }
+        public int Revision { get; set; }
+        public ulong AuthorId { get; set; }
+        public DateTime CreatedAt { get; set; }
+        // card ids separated by commas
+        public string User1Cards { get; set; }
+        public string User2Cards { get; set; }
+
+        public virtual CardOffer Offer { get; set; }
+    }
 }

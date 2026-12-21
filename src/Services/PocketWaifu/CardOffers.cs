@@ -192,6 +192,16 @@ namespace Sanakan.Services.PocketWaifu
             if (!check.Ok)
                 return check.WithOffer(offer);
 
+            db.CardOfferRevisions.Add(new CardOfferRevision
+            {
+                OfferId = offer.Id,
+                Revision = offer.Revision,
+                AuthorId = AuthorOf(offer),
+                CreatedAt = offer.UpdatedAt,
+                User1Cards = string.Join(",", offer.Cards.Where(x => x.FromUserId == offer.User1Id).Select(x => x.CardId).OrderBy(x => x)),
+                User2Cards = string.Join(",", offer.Cards.Where(x => x.FromUserId == offer.User2Id).Select(x => x.CardId).OrderBy(x => x)),
+            });
+
             // rows are updated in place: removing and adding the same key in one save is not allowed
             var owners = mine.Select(id => (id, editorId)).Concat(theirs.Select(id => (id, otherId))).ToDictionary(x => x.id, x => x.Item2);
             foreach (var row in offer.Cards.ToList())
@@ -350,6 +360,40 @@ namespace Sanakan.Services.PocketWaifu
             }
 
             return error == null ? new Result { Offer = offer } : Result.Fail(OfferError.Refused, ExchangeSession.CancelReason(error));
+        }
+
+        // every edit passes the turn, so the current content comes from the player the offer does not wait for
+        public static ulong AuthorOf(CardOffer offer) => offer.AwaitingUserId == offer.User1Id ? offer.User2Id : offer.User1Id;
+
+        public sealed class OfferVersion
+        {
+            public int Revision { get; init; }
+            public ulong AuthorId { get; init; }
+            public DateTime CreatedAt { get; init; }
+            public List<OfferCard> Cards { get; init; }
+
+            public IEnumerable<OfferCard> From(ulong userId) => Cards.Where(x => x.FromUserId == userId);
+        }
+
+        // the versions saved at each edit, then the current one, oldest first; null when the player is not in the offer
+        public static async Task<(CardOffer Offer, List<OfferVersion> Versions)?> LoadHistoryAsync(Database.DatabaseContext db, ISystemTime time, ulong offerId, ulong userId)
+        {
+            var offer = await db.CardOffers.AsQueryable().AsNoTracking().Include(x => x.Cards).AsSplitQuery().FirstOrDefaultAsync(x => x.Id == offerId);
+            if (offer == null || (offer.User1Id != userId && offer.User2Id != userId))
+                return null;
+
+            var saved = await db.CardOfferRevisions.AsQueryable().AsNoTracking().Where(x => x.OfferId == offerId).OrderBy(x => x.Revision).ToListAsync();
+            IEnumerable<CardOfferCard> Rows(string ids, ulong from) => (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => new CardOfferCard { CardId = ulong.Parse(x), FromUserId = from });
+
+            var versions = saved.Select(x => (Revision: x.Revision, AuthorId: x.AuthorId, CreatedAt: x.CreatedAt, Offer: new CardOffer
+            {
+                Id = offer.Id, User1Id = offer.User1Id, User2Id = offer.User2Id,
+                Cards = Rows(x.User1Cards, offer.User1Id).Concat(Rows(x.User2Cards, offer.User2Id)).ToList(),
+            })).Append((Revision: offer.Revision, AuthorId: AuthorOf(offer), CreatedAt: offer.UpdatedAt, Offer: offer)).ToList();
+
+            var views = await ViewAsync(db, time, versions.Select(x => x.Offer).ToList());
+            return (offer, versions.Zip(views, (v, view) => new OfferVersion { Revision = v.Revision, AuthorId = v.AuthorId, CreatedAt = v.CreatedAt, Cards = view.Cards }).ToList());
         }
 
         private static Result Refuse(CardOffer offer, ulong userId, DateTime now)
@@ -520,7 +564,7 @@ namespace Sanakan.Services.PocketWaifu
         {
             var other = view.Other(userId);
             var direction = view.Offer.User1Id == userId ? $"do <@{other}>" : $"od <@{other}>";
-            return $"**#{view.Offer.Id}** {direction}: dajesz {view.From(userId).Count()}, dostajesz {view.From(other).Count()} · "
+            return $"**[#{view.Offer.Id}]({AlterUrl(view.Offer.Id)})** {direction}: dajesz {view.From(userId).Count()}, dostajesz {view.From(other).Count()} · "
                 + (view.State == OfferState.Open && view.Offer.AwaitingUserId == userId ? "**twoja kolej**" : StateText(view));
         }
 

@@ -97,6 +97,7 @@ namespace Sanakan.Database
         public DbSet<LazyPlayer> LazyPlayers { get; set; }
         public DbSet<CardOffer> CardOffers { get; set; }
         public DbSet<CardOfferCard> CardOfferCards { get; set; }
+        public DbSet<CardOfferRevision> CardOfferRevisions { get; set; }
 
         public const string PictureKindSql = "CASE WHEN CustomImage IS NULL THEN (CASE WHEN Image IS NULL THEN 0 ELSE 1 END) ELSE (CASE WHEN IsAnimatedImage THEN 3 ELSE 2 END) END";
         public const string CursedSql = "CASE WHEN Curse <> 0 THEN 1 ELSE 0 END";
@@ -666,6 +667,13 @@ namespace Sanakan.Database
             {
                 entity.HasKey(e => new { e.OfferId, e.CardId });
                 entity.HasOne(e => e.Offer).WithMany(e => e.Cards).HasForeignKey(e => e.OfferId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CardOfferRevision>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.OfferId, e.Revision });
+                entity.HasOne(e => e.Offer).WithMany().HasForeignKey(e => e.OfferId).OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<LiftedPenalty>(entity =>
