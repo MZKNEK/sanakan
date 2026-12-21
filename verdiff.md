@@ -1,7 +1,7 @@
-# 1.5.1.24
+# 1.5.1.25
 
-Data: 2026-12-20
+Data: 2026-12-21
 
-- Dodano na stronie i w aplikacjach możliwość przyjmowania ofert wymiany; karty przechodzą od razu, wymiana trafia do historii, druga strona dostaje wiadomość prywatną, a bot ogłasza wymianę na kanale rynku.
-- Dodano na stronie i w aplikacjach możliwość zmiany własnego oznaczenia dla kart otrzymanych z oferty bez zmieniania samej oferty i bez przekazywania jej drugiej stronie.
-- Naprawiono zapamiętywanie oznaczenia podanego przy przyjmowaniu oferty, dzięki czemu oferta pokazuje to oznaczenie, które faktycznie trafiło na karty.
+- Dodano w wiadomościach prywatnych o ofertach wymiany (nowa, zmieniona, przyjęta, odrzucona lub wycofana) klikalny link do strony oferty na Alterze.
+- Dodano na liście ofert wysyłanej na prywatne wiadomości klikalne numery ofert prowadzące do ich stron na Alterze.
+- Dodano na stronie i w aplikacjach historię zmian oferty wymiany, pokazującą kolejne wersje i to, kto je przygotował.
