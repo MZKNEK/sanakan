@@ -426,6 +426,24 @@ namespace Artifacts
             Assert.DoesNotContain(embed.Fields, x => x.Name == "Polecenia");
         }
 
+        [Fact]
+        public void AlterLink_IsAddedToTheDm_KeepingTheRestOfTheEmbed()
+        {
+            var offer = new CardOffer { Id = 28, User1Id = First, User2Id = Second, AwaitingUserId = Second, UpdatedAt = _h.Time.Now() };
+            var view = new OfferView { Offer = offer, State = OfferState.Open, Cards = new List<OfferCard> { new OfferCard { CardId = 1, FromUserId = First, Card = NewCard(1) } } };
+            var original = BuildEmbed(view, "📨 Nowa oferta #28 od gracz", ".");
+
+            var linked = WithAlterLink(original, 28);
+
+            Assert.Equal(("📨 Nowa oferta #28 od gracz", original.Description, "https://alter.sanakan.pl/oferty/28", original.Footer?.Text), (linked.Title, linked.Description, linked.Url, linked.Footer?.Text));
+            Assert.Equal(new[] { "Stan", "Polecenia", "Alter" }, linked.Fields.Select(x => x.Name));
+            Assert.Equal("[Otwórz ofertę #28](https://alter.sanakan.pl/oferty/28)", linked.Fields.Last().Value);
+
+            var untitled = WithAlterLink("gracz odrzuca Twoją ofertę #28.".ToEmbedMessage(EMType.Info).Build(), 28);
+            Assert.Null(untitled.Url);
+            Assert.Equal("[Otwórz ofertę #28](https://alter.sanakan.pl/oferty/28)", Assert.Single(untitled.Fields).Value);
+        }
+
         // Discord commands
 
         private static List<ISession> Sessions(SessionManager sessions)
@@ -537,7 +555,7 @@ namespace Artifacts
         private sealed class TestController : OfferController
         {
             private readonly WaifuCommandHarness _h;
-            public List<(ulong User, string Title, string Description)> Sent { get; } = new List<(ulong, string, string)>();
+            public List<(ulong User, string Title, string Description, string Link)> Sent { get; } = new List<(ulong, string, string, string)>();
             public List<(string Title, string Description)> Announced { get; } = new List<(string, string)>();
 
             public TestController(WaifuCommandHarness h, Waifu waifu, SessionManager sessions)
@@ -546,7 +564,7 @@ namespace Artifacts
             protected override string NickOf(ulong id) => id == Third ? null : $"gracz{id}";
             protected override Task NotifyAsync(ulong userId, Embed embed)
             {
-                Sent.Add((userId, embed.Title, embed.Description));
+                Sent.Add((userId, embed.Title, embed.Description, embed.Fields.SingleOrDefault(x => x.Name == "Alter").Value));
                 return Task.CompletedTask;
             }
             protected override Task AnnounceAsync(Embed embed)
@@ -577,6 +595,7 @@ namespace Artifacts
             Assert.Equal(new ulong[] { 101 }, created.Give.Select(x => x.Id));
             var dm = Assert.Single(maker.Sent);
             Assert.Equal((Second, $"📨 Nowa oferta #{created.Id} od gracz{First}"), (dm.User, dm.Title));
+            Assert.Equal($"[Otwórz ofertę #{created.Id}](https://alter.sanakan.pl/oferty/{created.Id})", dm.Link);
 
             var partner = Api(Second);
             var listed = Assert.Single(Value<List<UserCardOffer>>(await partner.GetOffersAsync()));
@@ -585,14 +604,16 @@ namespace Artifacts
 
             var edited = Value<UserCardOffer>(await partner.EditOfferAsync(created.Id, new CardOfferChange { Give = new List<ulong> { 201, 202 }, Take = new List<ulong> { 101 } }));
             Assert.Equal((1, false), (edited.Revision, edited.YourTurn));
-            Assert.Equal(First, Assert.Single(partner.Sent).User);
+            Assert.Equal((First, $"[Otwórz ofertę #{created.Id}](https://alter.sanakan.pl/oferty/{created.Id})"), (Assert.Single(partner.Sent).User, partner.Sent[0].Link));
 
             Assert.True(Value<UserCardOffer>(await maker.GetOfferAsync(created.Id)).YourTurn);
             Assert.Equal(404, (await Api(Third).GetOfferAsync(created.Id)).StatusOf());
 
             var closed = Value<UserCardOffer>(await maker.CloseOfferAsync(created.Id));
             Assert.Equal(OfferState.Declined, closed.State);
-            Assert.Contains("odrzuca Twoją ofertę", Assert.Single(maker.Sent.Skip(1)).Description);
+            var closedDm = Assert.Single(maker.Sent.Skip(1));
+            Assert.Contains("odrzuca Twoją ofertę", closedDm.Description);
+            Assert.Contains($"https://alter.sanakan.pl/oferty/{created.Id}", closedDm.Link);
             Assert.Empty(Value<List<UserCardOffer>>(await maker.GetOffersAsync()));
             Assert.Equal(409, (await maker.CloseOfferAsync(created.Id)).StatusOf());
         }
@@ -631,6 +652,7 @@ namespace Artifacts
             Assert.All(accepted.Take, x => Assert.Equal(CardProblem.None, x.Problem));
             var dm = Assert.Single(partner.Sent);
             Assert.Equal((First, $"✅ gracz{Second} przyjmuje Twoją ofertę #{created.Id}"), (dm.User, dm.Title));
+            Assert.Contains($"https://alter.sanakan.pl/oferty/{created.Id}", dm.Link);
             var announced = Assert.Single(partner.Announced);
             Assert.Equal($"🤝 Oferta #{created.Id} przyjęta, wymiana zakończona", announced.Title);
             Assert.Contains("postać 101", announced.Description);

@@ -3982,7 +3982,7 @@ namespace Sanakan.Modules
             }
 
             var prefix = Config.Get().Prefix;
-            var sent = await CardOffers.NotifyAsync(user2, CardOffers.BuildEmbed(view, $"📨 Nowa oferta #{view.Offer.Id} od {Context.User.GetUserNickInGuild()}", prefix));
+            var sent = await CardOffers.NotifyAsync(user2, CardOffers.WithAlterLink(CardOffers.BuildEmbed(view, $"📨 Nowa oferta #{view.Offer.Id} od {Context.User.GetUserNickInGuild()}", prefix), view.Offer.Id));
             var notes = new[] { BlockedNote(result), sent ? null : $"Nie udało się wysłać PW, {user2.Mention} zobaczy ofertę w `{prefix}oferty`." };
             await SafeReplyAsync("", embed: CardOffers.BuildEmbed(view, $"📨 Oferta #{view.Offer.Id} wysłana", prefix, string.Join("\n", notes.Where(x => x != null))));
         }
@@ -4016,7 +4016,7 @@ namespace Sanakan.Modules
 
             var prefix = Config.Get().Prefix;
             var other = await OfferUserAsync(view.Other(Context.User.Id));
-            var sent = await CardOffers.NotifyAsync(other, CardOffers.BuildEmbed(view, $"✏️ {Context.User.GetUserNickInGuild()} zmienia ofertę #{id}, teraz Twoja kolej", prefix));
+            var sent = await CardOffers.NotifyAsync(other, CardOffers.WithAlterLink(CardOffers.BuildEmbed(view, $"✏️ {Context.User.GetUserNickInGuild()} zmienia ofertę #{id}, teraz Twoja kolej", prefix), id));
             var notes = new[] { BlockedNote(result), sent ? null : $"Nie udało się wysłać PW, <@{view.Other(Context.User.Id)}> zobaczy zmianę w `{prefix}oferty`." };
             await SafeReplyAsync("", embed: CardOffers.BuildEmbed(view, $"✏️ Oferta #{id} zmieniona", prefix, string.Join("\n", notes.Where(x => x != null))));
         }
@@ -4114,8 +4114,8 @@ namespace Sanakan.Modules
             var offer = result.Offer;
             var otherId = offer.User1Id == Context.User.Id ? offer.User2Id : offer.User1Id;
             var declined = offer.Status == CardOfferStatus.Declined;
-            await CardOffers.NotifyAsync(await OfferUserAsync(otherId), $"{Context.User.GetUserNickInGuild()} {(declined ? "odrzuca Twoją ofertę" : "wycofuje ofertę")} #{offer.Id}."
-                .ToEmbedMessage(EMType.Info).Build());
+            await CardOffers.NotifyAsync(await OfferUserAsync(otherId), CardOffers.WithAlterLink($"{Context.User.GetUserNickInGuild()} {(declined ? "odrzuca Twoją ofertę" : "wycofuje ofertę")} #{offer.Id}."
+                .ToEmbedMessage(EMType.Info).Build(), offer.Id));
             await SafeReplyAsync("", embed: $"{Context.User.Mention} {(declined ? "odrzucono" : "wycofano")} ofertę #{offer.Id}.".ToEmbedMessage(EMType.Success).Build());
         }
 

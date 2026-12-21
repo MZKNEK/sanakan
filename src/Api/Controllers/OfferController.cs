@@ -320,7 +320,7 @@ namespace Sanakan.Api.Controllers
                 return error;
 
             if (notification != null)
-                await NotifyAsync(view.Other(discordId), notification(view, discordId));
+                await NotifyAsync(view.Other(discordId), CardOffers.WithAlterLink(notification(view, discordId), view.Offer.Id));
             if (afterwards != null)
                 await afterwards(view, discordId);
             return Ok(UserCardOffer.From(view, discordId));

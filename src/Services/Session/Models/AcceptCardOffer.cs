@@ -61,7 +61,7 @@ namespace Sanakan.Services.Session.Models
             await Message.ModifyAsync(x => x.Embed = CardOffers.BuildEmbed(done, $"✅ Oferta #{offer.Id} przyjęta, wymiana zakończona", prefix));
 
             var other = await CardOffers.ResolveUserAsync(Client, View.Other(User.Id));
-            await CardOffers.NotifyAsync(other, CardOffers.BuildEmbed(done, $"✅ {NameOf(User.Id)} przyjmuje Twoją ofertę #{offer.Id}", prefix));
+            await CardOffers.NotifyAsync(other, CardOffers.WithAlterLink(CardOffers.BuildEmbed(done, $"✅ {NameOf(User.Id)} przyjmuje Twoją ofertę #{offer.Id}", prefix), offer.Id));
             return true;
         }
 

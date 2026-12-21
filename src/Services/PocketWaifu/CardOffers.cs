@@ -442,6 +442,17 @@ namespace Sanakan.Services.PocketWaifu
             }
         }
 
+        public static string AlterUrl(ulong offerId) => $"https://alter.sanakan.pl/oferty/{offerId}";
+
+        public static Embed WithAlterLink(Embed embed, ulong offerId)
+        {
+            var url = AlterUrl(offerId);
+            var builder = embed.ToEmbedBuilder().AddField("Alter", $"[Otwórz ofertę #{offerId}]({url})");
+            if (!string.IsNullOrEmpty(builder.Title))
+                builder.WithUrl(url);
+            return builder.Build();
+        }
+
         public static string StateText(OfferView view) => view.State switch
         {
             OfferState.Open => $"czeka na <@{view.Offer.AwaitingUserId}>",
