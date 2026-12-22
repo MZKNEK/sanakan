@@ -1509,6 +1509,13 @@ namespace Sanakan.Api.Controllers
 
         protected virtual void RunInBackground(Func<Task> work) => _ = Task.Run(work);
 
+        // the site shows the opened cards right away, so their images are drawn before it asks for them
+        protected virtual void QueueNewCardImages(List<Card> cards)
+        {
+            foreach (var card in cards)
+                _waifu?.ImageQueue?.Enqueue(card.Id, false, immediately: true);
+        }
+
         // drawing asks Shinden for every card, so it runs outside the executor and only the save waits in the queue
         private async Task DrawAndSaveOnceAsync(IdempotencyRecord record, List<BoosterPack> packs, CharacterPoolType poolType,
             ulong discordId, ulong id, string key, System.Diagnostics.Stopwatch timer)
@@ -1549,6 +1556,7 @@ namespace Sanakan.Api.Controllers
                             committed = true;
 
                             QueryCache.ExpireTag(new string[] { CacheTags.User(botUser.Id) });
+                            QueueNewCardImages(cards);
 
                             // card ids exist only after the first save; if this one fails the cards are still granted once
                             record.Result = Services.Idempotency.ToResult(cards.Select(x => x.Id).ToList());

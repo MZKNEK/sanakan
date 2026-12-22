@@ -63,6 +63,21 @@ namespace Artifacts
         }
 
         [Fact]
+        public void ImmediateCard_IsDueAtOnce_AndALaterChangeDoesNotDelayIt()
+        {
+            var clock = new Clock();
+            var queue = Queue(clock);
+
+            Assert.True(queue.Enqueue(5, false));
+            clock.Now = 2000;
+            Assert.True(queue.Enqueue(5, false, immediately: true));
+            Assert.True(queue.Enqueue(6, false, immediately: true));
+            Assert.True(queue.Enqueue(6, true, immediately: true));
+
+            Assert.Equal(new[] { (5UL, false), (6UL, true) }, queue.TakeDue().OrderBy(x => x.Id));
+        }
+
+        [Fact]
         public void FullQueue_RejectsNewCards_LogsOnce_AndStillTakesChangesOfQueuedCards()
         {
             var clock = new Clock();

@@ -89,7 +89,8 @@ namespace Sanakan.Services.PocketWaifu
         }
 
         // force: the saved images may be drawn from the card before this change, so they are drawn again even if they exist
-        public bool Enqueue(ulong cardId, bool force)
+        // immediately: skips the quiet time, for new cards someone is about to look at
+        public bool Enqueue(ulong cardId, bool force, bool immediately = false)
         {
             if (cardId == 0)
                 return false;
@@ -105,8 +106,10 @@ namespace Sanakan.Services.PocketWaifu
                 return false;
             }
 
-            var due = _nowMs() + _quietMs;
-            _pending.AddOrUpdate(cardId, _ => new Entry(due, force), (_, old) => new Entry(due, old.Force || force));
+            var now = _nowMs();
+            var due = immediately ? now : now + _quietMs;
+            _pending.AddOrUpdate(cardId, _ => new Entry(due, force),
+                (_, old) => new Entry(immediately ? Math.Min(old.Due, due) : due, old.Force || force));
             return true;
         }
 

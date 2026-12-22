@@ -57,18 +57,23 @@ namespace Artifacts
             private readonly Func<DatabaseContext> _factory;
             private readonly Func<List<BoosterPack>, List<Card>> _draw;
             private readonly ConcurrentQueue<Func<Task>> _background;
+            private readonly ConcurrentQueue<ulong> _images;
             public TestController(IExecutor executor, ISystemTime time, Func<DatabaseContext> factory, Func<List<BoosterPack>, List<Card>> draw,
-                ConcurrentQueue<Func<Task>> background)
+                ConcurrentQueue<Func<Task>> background, ConcurrentQueue<ulong> images)
                 : base(null, null, executor, null, new FakeConfig(), time, null, null, null, null)
             {
                 _factory = factory;
                 _draw = draw;
                 _background = background;
+                _images = images;
             }
             protected override DatabaseContext CreateDatabaseContext() => _factory();
             protected override Task<List<Card>> DrawCardsAsync(List<BoosterPack> packs, CharacterPoolType poolType) => Task.FromResult(_draw(packs));
             protected override void RunInBackground(Func<Task> work) => _background.Enqueue(work);
+            protected override void QueueNewCardImages(List<Card> cards) => cards.ForEach(x => _images.Enqueue(x.Id));
         }
+
+        private readonly ConcurrentQueue<ulong> _queuedImages = new ConcurrentQueue<ulong>();
 
         // the draw runs in the background, the test decides when
         private readonly ConcurrentQueue<Func<Task>> _background = new ConcurrentQueue<Func<Task>>();
@@ -114,7 +119,7 @@ namespace Artifacts
 
         private TestDatabase Open() => new TestDatabase(_connection, this);
 
-        private TestController Controller() => ControllerHarness.Attach(new TestController(_executor, _time, Open, Draw, _background));
+        private TestController Controller() => ControllerHarness.Attach(new TestController(_executor, _time, Open, Draw, _background, _queuedImages));
 
         private static string NewKey() => $"shinden-waifu-{Guid.NewGuid():N}";
 
@@ -386,6 +391,7 @@ namespace Artifacts
             var done = await StatusOf(key);
             Assert.Equal(BoosterPackOpenStatus.Done, done.Status);
             Assert.Equal(2, done.CardIds.Count);
+            Assert.Equal(done.CardIds, _queuedImages);
             Assert.Equal(done.CardIds, done.Cards.Select(x => x.Id));
             Assert.All(done.Cards, x => Assert.Equal(DiscordId, x.GameDeckId));
             Assert.Equal(2, CardCount(DiscordId));
@@ -518,6 +524,7 @@ namespace Artifacts
             Assert.Equal(BoosterPackOpenStatus.Failed, failed.Status);
             Assert.Equal(BoosterPackOpenStatus.NoSpace, failed.Reason);
             Assert.Equal(0, CardCount(DiscordId));
+            Assert.Empty(_queuedImages);
 
             _executor.RunImmediately = true;
             Assert.IsType<UserWithToken>((await Send(key, count: 1)).Value);
@@ -623,6 +630,7 @@ namespace Artifacts
             Assert.Equal(BoosterPackOpenStatus.Error, failed.Reason);
             Assert.Equal(0, CardCount(DiscordId));
             Assert.Equal(0, RecordCount());
+            Assert.Empty(_queuedImages);
         }
 
         [Fact]
