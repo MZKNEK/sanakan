@@ -114,6 +114,22 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task CharacterPicture_SetByPlayer_ServerError_IsNotSentToLogChannel()
+        {
+            using var server = new LocalHttpServer(Flaky(int.MaxValue, 500, () => 0));
+            var logger = new ListLogger();
+
+            var picture = await new ImageProcessing(null, null, true, logger).LoadCharacterPictureAsync(server.BaseUrl + "char.png", 1916291,
+                setByPlayer: true);
+
+            Assert.Null(picture);
+            var message = Assert.Single(logger.Messages);
+            Assert.Contains("1916291", message);
+            Assert.Equal(LogKind.Routine, LoggerExtensions.Parse(message).Kind);
+            Assert.False(DiscordChannelLogger.ShouldSend(message));
+        }
+
+        [Fact]
         public async Task CharacterPicture_RateLimited_IsLoggedWithReason_ButNotSentToLogChannel()
         {
             var requests = 0;

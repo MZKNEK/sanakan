@@ -708,7 +708,8 @@ namespace Sanakan.Services
 
         // A failed download would be saved into the card file for good, so a remote picture gets a few attempts
         // and a final failure is logged. Returns null when the picture could not be loaded.
-        internal async Task<Image> LoadCharacterPictureAsync(string url, ulong cardId, CardPictureCache pictures = null, ulong characterId = 0)
+        internal async Task<Image> LoadCharacterPictureAsync(string url, ulong cardId, CardPictureCache pictures = null, ulong characterId = 0,
+            bool setByPlayer = false)
         {
             if (Dir.IsLocal(url))
                 return await GetImageFromUrlOrLocalAsync(url);
@@ -757,9 +758,10 @@ namespace Sanakan.Services
             if (pictures != null && failure.Temporary)
                 pictures.TemporaryFailure = true;
             var message = $"Images: character picture for card {cardId} could not be downloaded ({failure.Reason ?? "unknown"}): {url}";
-            // a rate limit on the image host is temporary and nothing can be done about it, and a picture that no longer exists
-            // (on Shinden or set by the player) is missing data, not a bot error, so both stay off the log channel
-            if (failure.StatusCode == HttpStatusCode.TooManyRequests || failure.OnlyMissing)
+            // a rate limit on the image host is temporary and nothing can be done about it, a picture that no longer exists
+            // on Shinden is missing data, and a picture set by the player is on a host the bot does not control:
+            // none of them is a bot error, so they stay off the log channel
+            if (setByPlayer || failure.StatusCode == HttpStatusCode.TooManyRequests || failure.OnlyMissing)
                 _logger?.LogRoutine(message);
             else
                 _logger?.LogError(message);
@@ -819,7 +821,7 @@ namespace Sanakan.Services
             var characterImg = card.FromFigure ? new Image<Rgba32>(475, 667) : await Image.LoadAsync(Dir.GetResource("PW/empty.png"));
             // only the Shinden picture can be refreshed, a picture set by the player stays as it is
             using (var image = await LoadCharacterPictureAsync(card.GetImage() ?? "http://cdn.shinden.eu/cdn1/other/placeholders/title/225x350.jpg",
-                card.Id, pictures, card.CustomImage == null ? card.Character : 0))
+                card.Id, pictures, card.CustomImage == null ? card.Character : 0, card.CustomImage != null))
             {
                 if (image is null)
                     return characterImg;
