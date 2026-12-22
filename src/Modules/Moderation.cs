@@ -279,6 +279,46 @@ namespace Sanakan.Modules
             }
         }
 
+        [Command("mute")]
+        [Summary("wycisza autora wiadomości, na którą odpowiadasz")]
+        [Remarks("4 spam"), RequireAnyAdminRoleOrChannelPermission(ChannelPermission.ManageRoles), RequireReply, Priority(1)]
+        public async Task MuteRepliedUserAsync([Summary("czas trwania w godzinach")] long duration, [Summary("powód")][Remainder] string reason = "nie podano")
+        {
+            var user = await GetRepliedUserAsync(duration);
+            if (user != null)
+                await MuteUserAsync(user, duration, reason);
+        }
+
+        [Command("mute mod")]
+        [Summary("wycisza moderatora, na którego wiadomość odpowiadasz")]
+        [Remarks("4 spam"), RequireAdminRole, RequireReply, Priority(1)]
+        public async Task MuteRepliedModUserAsync([Summary("czas trwania w godzinach")] long duration, [Summary("powód")][Remainder] string reason = "nie podano")
+        {
+            var user = await GetRepliedUserAsync(duration);
+            if (user != null)
+                await MuteModUserAsync(user, duration, reason);
+        }
+
+        private async Task<SocketGuildUser> GetRepliedUserAsync(long duration)
+        {
+            // an id of someone who is not a member falls through to this overload as the duration
+            if (duration > uint.MaxValue)
+            {
+                await SafeReplyAsync("", embed: "Odpowiadając na wiadomość, nie podawaj użytkownika.".ToEmbedMessage(EMType.Error).Build());
+                return null;
+            }
+
+            var message = await Context.Channel.GetMessageAsync(Context.Message.Reference.MessageId.Value);
+            var user = message == null ? null : Context.Guild.GetUser(message.Author.Id);
+            if (user == null)
+            {
+                await SafeReplyAsync("", embed: "Nie odnaleziono autora tej wiadomości na serwerze.".ToEmbedMessage(EMType.Error).Build());
+                return null;
+            }
+
+            return user;
+        }
+
         [Command("unmute")]
         [Summary("zdejmuje wyciszenie z użytkownika")]
         [Remarks("Karna"), RequireAnyAdminRoleOrChannelPermission(ChannelPermission.ManageRoles), Priority(1)]
