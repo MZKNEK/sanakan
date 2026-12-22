@@ -3058,6 +3058,7 @@ namespace Sanakan.Services.PocketWaifu
             double karmaChange = item.Type.GetBaseKarmaChange() * itemCnt;
             double affectionInc = item.Type.GetBaseAffection() * itemCnt;
             var expMod = card.Curse == CardCurse.LoweredExperience ? 0.2 : (card.FromFigure ? 0.3 : 1);
+            double? expAdded = null;
             var str = new StringBuilder().Append($"Użyto _{item.Name}_{((itemCnt > 1) ? $" x{itemCnt}" : "")} na {card.GetString(false, false, true)}\n\n");
 
             switch (item.Type)
@@ -3079,11 +3080,13 @@ namespace Sanakan.Services.PocketWaifu
                     break;
 
                 case ItemType.IncreaseExpBig:
-                    card.ExpCnt += 5d * itemCnt * expMod;
+                    expAdded = 5d * itemCnt * expMod;
+                    card.ExpCnt += expAdded.Value;
                     break;
 
                 case ItemType.IncreaseExpSmall:
-                    card.ExpCnt += 1.5 * itemCnt * expMod;
+                    expAdded = 1.5 * itemCnt * expMod;
+                    card.ExpCnt += expAdded.Value;
                     break;
 
                 case ItemType.ResetCardValue:
@@ -3414,6 +3417,8 @@ namespace Sanakan.Services.PocketWaifu
             DeleteCardImageIfExist(card);
 
             str.Append(item.Type.Info(card));
+            if (expAdded.HasValue)
+                str.Append($"\n+{expAdded:0.##} exp (obecnie {card.ExpCnt:0.##} / {card.ExpToUpgrade():0.##})");
 
             if (card.Character == user.GameDeck.Waifu)
                 affectionInc *= 1.15;

@@ -130,6 +130,26 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task ExpItem_ShowsAddedAndCurrentExp()
+        {
+            var res = await UseAsync(true, ItemType.IncreaseExpBig, 501, "2");
+
+            Assert.True(res.Ok, res.Message);
+            Assert.Contains($"\n+10 exp (obecnie 10 / {Rarity.A.ExpToUpgrade():0.##})", res.Message);
+            Assert.Contains("card 501 aff", res.State);
+            Assert.Contains("exp 10 ", res.State);
+        }
+
+        [Fact]
+        public async Task NonExpItem_DoesNotShowExp()
+        {
+            var res = await UseAsync(true, ItemType.AffectionRecoveryBig, 501, "1");
+
+            Assert.True(res.Ok, res.Message);
+            Assert.DoesNotContain(" exp (obecnie", res.Message);
+        }
+
+        [Fact]
         public async Task NarrowLoad_HasOnlyTheTargetCard()
         {
             var (path, _) = await SeedAsync();
