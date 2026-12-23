@@ -291,6 +291,35 @@ namespace Artifacts
             }
         }
 
+        // the border, dere, stats and stars pictures are shared between drawings; none of them may be drawn on
+        [Fact]
+        public async Task GeneratingCards_AtOnce_LeavesSharedPicturesUnchanged()
+        {
+            Dir.Create();
+            using var server = new LocalHttpServer(Flaky(0, 200, () => 0));
+            var waifu = new Waifu(new ImageProcessing(null, null, true), null, null, new ListLogger(), null, null, null, new FixedTime(), null, null, new FakeConfig());
+            var baseId = 981000000000UL + (ulong)Environment.TickCount64 % 1000000 * 100;
+            Card NewCard(ulong id, Rarity rarity) => new Card
+            {
+                Id = id, Rarity = rarity, Dere = Dere.Tsundere, RestartCnt = 20, Health = 300, Attack = 40, Defence = 30,
+                Image = server.BaseUrl + "char.png",
+            };
+            async Task<byte[][]> DrawAsync(Card card)
+            {
+                await waifu.GenerateAndSaveCardAsync(card);
+                var files = Files(card).Select(File.ReadAllBytes).ToArray();
+                foreach (var path in Files(card))
+                    File.Delete(path);
+                return files;
+            }
+
+            var first = await DrawAsync(NewCard(baseId, Rarity.SS));
+            await Task.WhenAll(Enum.GetValues<Rarity>().Select((rarity, i) => DrawAsync(NewCard(baseId + 1 + (ulong)i, rarity))));
+            var again = await DrawAsync(NewCard(baseId + 50, Rarity.SS));
+
+            Assert.Equal(first, again);
+        }
+
         private static string[] Files(Card card) => new[]
         {
             $"{Dir.Cards}/{card.Id}.webp", $"{Dir.CardsInProfiles}/{card.Id}.webp",

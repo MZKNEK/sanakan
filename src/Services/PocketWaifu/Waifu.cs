@@ -2175,31 +2175,39 @@ namespace Sanakan.Services.PocketWaifu
 
                 var pictures = new ImageProcessing.CardPictureCache();
                 var took = System.Diagnostics.Stopwatch.StartNew();
+                SixLabors.ImageSharp.Image image = null;
+                Task saving = null;
+                Task Saved() => saving ?? Task.CompletedTask;
                 try
                 {
                     if (cardMissing)
                     {
-                        using (var image = await _img.GetWaifuCardAsync(card, pictures))
+                        image = await _img.GetWaifuCardAsync(card, pictures);
+                        MemoryReport.LogHeavyDrawing(_logger, $"card {card.Id}", image, took.Elapsed);
+                        if (background && pictures.HasFailure)
                         {
-                            MemoryReport.LogHeavyDrawing(_logger, $"card {card.Id}", image, took.Elapsed);
-                            if (background && pictures.HasFailure)
-                            {
-                                if (force)
-                                    DeleteCardFiles(card);
-                                return (toReturn, CardDrawing.NoPicture);
-                            }
+                            if (force)
+                                DeleteCardFiles(card);
+                            return (toReturn, CardDrawing.NoPicture);
+                        }
 
-                            // the picture is likely there a moment later (e.g. the image host restarts): the card is shown
-                            // from a temporary file and drawn again next time, the saved files stay as they were
-                            if (pictures.TemporaryFailure)
-                            {
-                                if (type != CardImageType.Profile)
-                                    return (SaveTemporaryCard(image, card.Id, ext), CardDrawing.NoPicture);
-                            }
-                            else
-                            {
-                                image.SaveToPath(imageLocation);
-                            }
+                        // the picture is likely there a moment later (e.g. the image host restarts): the card is shown
+                        // from a temporary file and drawn again next time, the saved files stay as they were
+                        if (pictures.TemporaryFailure)
+                        {
+                            if (type != CardImageType.Profile)
+                                return (SaveTemporaryCard(image, card.Id, ext), CardDrawing.NoPicture);
+                        }
+                        else if (card.IsCardAnimated())
+                        {
+                            image.SaveToPath(imageLocation);
+                        }
+                        else
+                        {
+                            // saving takes most of the time, so it goes beside drawing and saving the profile version;
+                            // animations are not, two of them at once would double the memory of the drawing
+                            var drawn = image;
+                            saving = Task.Run(() => drawn.SaveToPath(imageLocation));
                         }
                     }
 
@@ -2211,17 +2219,23 @@ namespace Sanakan.Services.PocketWaifu
                             MemoryReport.LogHeavyDrawing(_logger, $"profile card {card.Id}", cardImage, took.Elapsed);
                             if (background && pictures.HasFailure)
                             {
+                                await Saved();
                                 if (force)
                                     DeleteCardFiles(card);
                                 return (toReturn, CardDrawing.NoPicture);
                             }
 
                             if (pictures.TemporaryFailure)
+                            {
+                                await Saved();
                                 return (type == CardImageType.Profile ? SaveTemporaryCard(cardImage, card.Id, ext) : toReturn, CardDrawing.NoPicture);
+                            }
 
                             cardImage.SaveToPath(pImageLocation);
                         }
                     }
+
+                    await Saved();
                 }
                 catch (Exception ex)
                 {
@@ -2229,6 +2243,12 @@ namespace Sanakan.Services.PocketWaifu
                         ? MemoryReport.ImageOutOfMemory($"drawing card {card.Id}")
                         : $"Waifu: generating card {card.Id}: {ex.Message}");
                     return (toReturn, CardDrawing.Failed);
+                }
+                finally
+                {
+                    // the picture is freed only after its save; when the profile version failed first, that failure is the one logged
+                    try { await Saved(); } catch { }
+                    image?.Dispose();
                 }
             }
 

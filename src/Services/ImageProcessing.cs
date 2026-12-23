@@ -851,7 +851,7 @@ namespace Sanakan.Services
 
         private async Task<Image> GetCharacterPictureAsync(Card card, CardPictureCache pictures)
         {
-            var characterImg = card.FromFigure ? new Image<Rgba32>(475, 667) : await Image.LoadAsync(Dir.GetResource("PW/empty.png"));
+            var characterImg = card.FromFigure ? new Image<Rgba32>(475, 667) : LoadResourceCopy(Dir.GetResource("PW/empty.png"));
             // only the Shinden picture can be refreshed, a picture set by the player stays as it is
             using (var image = await LoadCharacterPictureAsync(card.GetImage() ?? "http://cdn.shinden.eu/cdn1/other/placeholders/title/225x350.jpg",
                 card.Id, pictures, card.CustomImage == null ? card.Character : 0, card.CustomImage != null))
@@ -901,6 +901,50 @@ namespace Sanakan.Services
             }
         }
 
+        // the pictures of ordinary cards are decoded once and then only drawn from (about 29 MiB, held within
+        // MemoryLimitMegabytes for good); those of the ultimate cards under CG would take over 300 MiB, so they are loaded each time
+        private static readonly ConcurrentDictionary<string, Image> _sharedResources = new ConcurrentDictionary<string, Image>();
+
+        private static bool IsSharedResource(string path) => !path.Contains("/CG/");
+
+        private static Image SharedResource(string path)
+        {
+            if (_sharedResources.TryGetValue(path, out var image))
+                return image;
+
+            var loaded = Image.Load(path);
+            if (_sharedResources.TryAdd(path, loaded))
+                return loaded;
+
+            loaded.Dispose();
+            return _sharedResources[path];
+        }
+
+        private readonly struct ResourceImage : IDisposable
+        {
+            public Image Image { get; }
+            private readonly bool _owned;
+
+            public ResourceImage(Image image, bool owned)
+            {
+                Image = image;
+                _owned = owned;
+            }
+
+            public void Dispose()
+            {
+                if (_owned)
+                    Image.Dispose();
+            }
+        }
+
+        // to draw from, never to change
+        private static ResourceImage LoadResource(string path)
+            => IsSharedResource(path) ? new ResourceImage(SharedResource(path), false) : new ResourceImage(Image.Load(path), true);
+
+        private static Image LoadResourceCopy(string path)
+            => IsSharedResource(path) ? SharedResource(path).Clone(_ => { }) : Image.Load(path);
+
         private Image GenerateBorder(Card card)
         {
             var borderStr = Dir.GetResource($"PW/{card.Rarity}.png");
@@ -912,11 +956,11 @@ namespace Sanakan.Services
                 dereStr = Dir.GetResource($"PW/CG/{card.GetGraphicsQuality()}/Dere/{card.Dere}{card.GetCardDereVariantString()}.png");
             }
 
-            var img = Image.Load(borderStr);
+            var img = LoadResourceCopy(borderStr);
             if (HasDereString(card))
             {
-                using var dere = Image.Load(dereStr);
-                img.Mutate(x => x.DrawImage(dere, new Point(0, 0), 1));
+                using var dere = LoadResource(dereStr);
+                img.Mutate(x => x.DrawImage(dere.Image, new Point(0, 0), 1));
             }
 
             if (card.FromFigure && card.UsesSigmaFallback())
@@ -1460,19 +1504,19 @@ namespace Sanakan.Services
             int defence = card.GetDefenceWithBonus();
             int attack = card.GetAttackWithBonus();
 
-            using (var shield = Image.Load(Dir.GetResource("PW/heart.png")))
+            using (var shield = LoadResource(Dir.GetResource("PW/heart.png")))
             {
-                image.Mutate(x => x.DrawImage(shield, new Point(0, 0), 1));
+                image.Mutate(x => x.DrawImage(shield.Image, new Point(0, 0), 1));
             }
 
-            using (var shield = Image.Load(Dir.GetResource("PW/shield.png")))
+            using (var shield = LoadResource(Dir.GetResource("PW/shield.png")))
             {
-                image.Mutate(x => x.DrawImage(shield, new Point(0, 0), 1));
+                image.Mutate(x => x.DrawImage(shield.Image, new Point(0, 0), 1));
             }
 
-            using (var fire = Image.Load(Dir.GetResource("PW/fire.png")))
+            using (var fire = LoadResource(Dir.GetResource("PW/fire.png")))
             {
-                image.Mutate(x => x.DrawImage(fire, new Point(0, 0), 1));
+                image.Mutate(x => x.DrawImage(fire.Image, new Point(0, 0), 1));
             }
 
             var starType = card.GetCardStarType();
@@ -1484,9 +1528,9 @@ namespace Sanakan.Services
             var starX = 239 - (19 * starCnt);
             for (int i = 0; i < starCnt; i++)
             {
-                using (var fire = Image.Load(Dir.GetResource($"PW/stars/{card.StarStyle}/{starType}_{starColor}.png")))
+                using (var fire = LoadResource(Dir.GetResource($"PW/stars/{card.StarStyle}/{starType}_{starColor}.png")))
                 {
-                    image.Mutate(x => x.DrawImage(fire, new Point(starX, 34), 1));
+                    image.Mutate(x => x.DrawImage(fire.Image, new Point(starX, 34), 1));
                 }
 
                 starX += 38;
@@ -1511,9 +1555,9 @@ namespace Sanakan.Services
 
             if (applyNegativeStats)
             {
-                using (var neg = Image.Load(Dir.GetResource("PW/neg.png")))
+                using (var neg = LoadResource(Dir.GetResource("PW/neg.png")))
                 {
-                    image.Mutate(x => x.DrawImage(neg, new Point(0, 0), 1));
+                    image.Mutate(x => x.DrawImage(neg.Image, new Point(0, 0), 1));
                 }
             }
         }
