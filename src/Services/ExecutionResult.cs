@@ -80,6 +80,10 @@ namespace Sanakan.Services
                     result.Message = "Nie udało się zamienić adresu znanego hosta na poprawny!";
                 break;
 
+                case ImageUrlCheckResult.TooLarge:
+                    result.Message = $"Obrazek jest za duży! Plik może ważyć najwyżej {ImageProcessing.MaxImageBytes / (1024 * 1024)} MB.";
+                break;
+
                 default:
                 case ImageUrlCheckResult.NotUrl:
                     result.Message = "Nie wykryto obrazka! Upewnij się, że podałeś poprawny adres!";

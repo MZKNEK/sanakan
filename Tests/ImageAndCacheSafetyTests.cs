@@ -156,6 +156,11 @@ namespace Artifacts
 
             var (isImage, _) = await img.IsUrlToImageAsync(server.BaseUrl + "huge.png");
             Assert.False(isImage);
+
+            // the player is told the file is too heavy, not that it is no picture
+            var check = await img.CheckImageUrlAsync(server.BaseUrl + "huge.png");
+            Assert.Equal(Sanakan.Extensions.ImageUrlCheckResult.TooLarge, (Sanakan.Extensions.ImageUrlCheckResult)check);
+            Assert.Equal("Obrazek jest za duży! Plik może ważyć najwyżej 40 MB.", ExecutionResult.From(check).Message);
         }
 
         [Fact]

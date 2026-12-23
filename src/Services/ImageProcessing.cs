@@ -27,8 +27,8 @@ namespace Sanakan.Services
 {
     public partial class ImageProcessing
     {
-        private const long MaxImageBytes = 40 * 1024 * 1024;
-        private const int MaxImageDimension = 8192;
+        public const long MaxImageBytes = 40 * 1024 * 1024;
+        public const int MaxImageDimension = 8192;
         public const long MaxImagePixels = 64_000_000;
         // the default pool scales with the machine's total memory; this caps what stays reserved between images
         public const int MemoryPoolMegabytes = 1024;
@@ -144,7 +144,9 @@ namespace Sanakan.Services
             if (restricted && host.CheckExt && !IsUrlToImageSimple(str))
                 return ImageCheckResult.From(ImageUrlCheckResult.WrongExtension);
 
-            var (isImage, ext) = await IsUrlToImageAsync(str);
+            var (isImage, ext, tooLarge) = await ProbeImageUrlAsync(str);
+            if (tooLarge)
+                return ImageCheckResult.From(ImageUrlCheckResult.TooLarge);
             if (!isImage)
                 return ImageCheckResult.From(ImageUrlCheckResult.WrongExtension);
 
@@ -251,22 +253,29 @@ namespace Sanakan.Services
 
         public async Task<(bool, string)> IsUrlToImageAsync(string url)
         {
+            var (isImage, ext, _) = await ProbeImageUrlAsync(url);
+            return (isImage, ext);
+        }
+
+        private async Task<(bool IsImage, string Extension, bool TooLarge)> ProbeImageUrlAsync(string url)
+        {
             if (!_allowPrivateHosts && !IsPublicHttpUrl(url))
-                return (false, string.Empty);
+                return (false, string.Empty, false);
 
             try
             {
                 using var res = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-                if (res.IsSuccessStatusCode && !IsTooLarge(res))
-                {
-                    var type = (res.Content.Headers.ContentType?.MediaType ?? "").Split("/");
-                    return (type.First().Equals("image", StringComparison.CurrentCultureIgnoreCase), type.Last());
-                }
-                return (false, string.Empty);
+                if (!res.IsSuccessStatusCode)
+                    return (false, string.Empty, false);
+                if (IsTooLarge(res))
+                    return (false, string.Empty, true);
+
+                var type = (res.Content.Headers.ContentType?.MediaType ?? "").Split("/");
+                return (type.First().Equals("image", StringComparison.CurrentCultureIgnoreCase), type.Last(), false);
             }
             catch (Exception)
             {
-                return (false, string.Empty);
+                return (false, string.Empty, false);
             }
         }
 
@@ -536,9 +545,12 @@ namespace Sanakan.Services
         public async Task SaveImageFromUrlAsync(string url, string path)
             => await SaveImageFromUrlAsync(url, path, Size.Empty);
 
+        // the largest picture a card keeps, a bigger one is scaled down to fit
+        public static Size CardImageSize(Card card) => card.FromFigure ? new Size(475, 667) : new Size(448, 650);
+
         public async Task<string> SaveCardImageFromUrlAsync(string url, Card card, bool animated = false)
         {
-            var size = card.FromFigure ? new Size(475, 667) : new Size(448, 650);
+            var size = CardImageSize(card);
             var saveDir = $"{Dir.LocalCardData}/CI{card.Id}.{(animated ? Waifu.AnimatedCardExtension : Waifu.NormalCardExtension)}";
             await SaveImageFromUrlAsync(url, saveDir, size);
             var fileInfo = new FileInfo(saveDir);

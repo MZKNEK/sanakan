@@ -55,6 +55,22 @@ namespace Artifacts
         }
 
         [Fact]
+        public void CardImageSaveError_TellsTheLimits()
+        {
+            var still = Sanakan.Services.PocketWaifu.Waifu.CardImageSaveError(NewCard(3, null), false);
+            Assert.Equal("Nie udało się zapisać obrazka! Plik może ważyć najwyżej 40 MB, mieć do 8192 px na bok i format png, jpg, gif lub webp.", still);
+
+            var animated = Sanakan.Services.PocketWaifu.Waifu.CardImageSaveError(NewCard(3, null), true);
+            Assert.StartsWith(still, animated);
+            Assert.EndsWith("Animacja może mieć łącznie do 64 mln pikseli (szerokość × wysokość × liczba klatek), czyli przy 448×650 około 219 klatek.", animated);
+
+            var ultimate = Sanakan.Services.PocketWaifu.Waifu.CardImageSaveError(NewCard(3, null, Quality.Lambda), true);
+            Assert.EndsWith("czyli przy 475×667 około 202 klatek.", ultimate);
+            Assert.True(ImageProcessing.FitsPixelBudget(475, 667, 202));
+            Assert.False(ImageProcessing.FitsPixelBudget(475, 667, 203));
+        }
+
+        [Fact]
         public async Task MovingProfileHeader_KeepsEveryFrameWithItsDelay()
         {
             var header = MakeAnimation("header", 750, 160, 6);

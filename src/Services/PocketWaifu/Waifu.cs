@@ -116,6 +116,19 @@ namespace Sanakan.Services.PocketWaifu
 
         private static string[] _imgExtWithAlpha = { "png", "webp", "gif" };
 
+        // the limits a picture set on a card must fit, told to the player when saving it fails
+        internal static string CardImageSaveError(Card card, bool animated)
+        {
+            var limits = $"Plik może ważyć najwyżej {ImageProcessing.MaxImageBytes / (1024 * 1024)} MB, mieć do {ImageProcessing.MaxImageDimension} px na bok i format png, jpg, gif lub webp.";
+            if (!animated)
+                return $"Nie udało się zapisać obrazka! {limits}";
+
+            var size = ImageProcessing.CardImageSize(card);
+            var frames = ImageProcessing.FramesWithinBudget(size.Width, size.Height, int.MaxValue);
+            return $"Nie udało się zapisać obrazka! {limits} Animacja może mieć łącznie do {ImageProcessing.MaxImagePixels / 1_000_000} mln pikseli"
+                + $" (szerokość × wysokość × liczba klatek), czyli przy {size.Width}×{size.Height} około {frames} klatek.";
+        }
+
         private static readonly List<ItemType> _ultMarketItems = new List<(ItemType, int)>
         {
             (ItemType.FigureBodyPart,       1),
@@ -3194,7 +3207,7 @@ namespace Sanakan.Services.PocketWaifu
                     }
                     catch (Exception)
                     {
-                        return ExecutionResult.FromError("Nie udało się zapisać obrazka! Upewnij się, że nie jest zbyt duży i ma poprawny format.");
+                        return ExecutionResult.FromError(CardImageSaveError(card, isAnim));
                     }
                     card.IsAnimatedImage = isAnim;
                     card.CustomImageDate = _time.Now();

@@ -13,7 +13,7 @@ namespace Sanakan.Extensions
 {
     public enum ImageUrlCheckResult
     {
-        Ok, UrlTransformed, NotUrl, WrongExtension, BlacklistedHost, TransformError
+        Ok, UrlTransformed, NotUrl, WrongExtension, BlacklistedHost, TransformError, TooLarge
     }
 
     public static class StringExtension
