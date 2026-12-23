@@ -172,11 +172,11 @@ namespace Artifacts
             var line = MemoryReport.ImageOutOfMemory("drawing card 7");
             MemoryReport.ImageOutOfMemory("drawing card 8");
 
-            Assert.Matches(@"^Images: out of memory while drawing card 7 \(limit 4096 MiB, process \d+ MiB\)$", line);
-            Assert.Matches(@"(?m)^images +limit 4096 MiB at once, out of memory 2 times$", MemoryReport.Flush());
-            Assert.Matches(@"(?m)^images +limit 4096 MiB at once, out of memory 0 times$", MemoryReport.Flush());
+            Assert.Matches(@"^Images: out of memory while drawing card 7 \(limit 6144 MiB, process \d+ MiB\)$", line);
+            Assert.Matches(@"(?m)^images +limit 6144 MiB at once, out of memory 2 times$", MemoryReport.Flush());
+            Assert.Matches(@"(?m)^images +limit 6144 MiB at once, out of memory 0 times$", MemoryReport.Flush());
             // the daily report keeps its own count
-            Assert.Matches(@"(?m)^images +limit 4096 MiB at once, out of memory ([2-9]|\d{2,}) times$", MemoryReport.FlushDaily());
+            Assert.Matches(@"(?m)^images +limit 6144 MiB at once, out of memory ([2-9]|\d{2,}) times$", MemoryReport.FlushDaily());
         }
 
         [Fact]

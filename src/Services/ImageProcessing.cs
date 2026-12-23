@@ -33,7 +33,7 @@ namespace Sanakan.Services
         // the default pool scales with the machine's total memory; this caps what stays reserved between images
         public const int MemoryPoolMegabytes = 1024;
         // all pictures alive at once; past it a drawing fails instead of the system killing the bot for its memory
-        public const int MemoryLimitMegabytes = 4096;
+        public const int MemoryLimitMegabytes = 6144;
 
         // a drawing past MemoryLimitMegabytes; decoders report it as broken content, so the causes are searched too
         public static bool IsOutOfMemory(Exception ex)
