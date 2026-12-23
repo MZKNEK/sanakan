@@ -620,19 +620,27 @@ namespace Sanakan.Services
             return selected > 0 ? $"{dir}{selected}.png": string.Empty;
         }
 
+        // the frames of the animation are taken out of it as they are drawn
         private void Animate(Image staleImage, Image animation, Point point)
         {
             staleImage.Metadata.GetWebpMetadata().RepeatCount = 0;
-            for (int i = 0; i < animation.Frames.Count; i++)
+            int frames = animation.Frames.Count;
+            for (int i = 0; i < frames; i++)
             {
-                using var newFrame = staleImage.CloneAs<Rgba32>();
-                using var oldFrame = animation.Frames.CloneFrame(i);
+                // only the still first frame: the whole image grows by a frame each time
+                using var newFrame = staleImage.Frames.CloneFrame(0);
+                using var oldFrame = TakeFirstFrame(animation);
                 TransferFrameData(newFrame, oldFrame);
                 newFrame.Mutate(x => x.DrawImage(oldFrame, point, 1));
                 staleImage.Frames.AddFrame(newFrame.Frames.RootFrame);
             }
             staleImage.Frames.RemoveFrame(0);
         }
+
+        // takes the first frame out of the animation, so a long one does not stay whole in memory beside the frames drawn
+        // from it; the last frame cannot be taken out, it is copied
+        private static Image TakeFirstFrame(Image animation)
+            => animation.Frames.Count > 1 ? animation.Frames.ExportFrame(0) : animation.Frames.CloneFrame(0);
 
         private static void TransferFrameData(Image newFrame, Image sourceFrame)
         {
@@ -1698,18 +1706,26 @@ namespace Sanakan.Services
                 var animation = new Image<Rgba32>(475, 667, Color.Transparent.ToPixel<Rgba32>());
                 animation.Metadata.GetWebpMetadata().RepeatCount = 0;
 
-                bool allowAnimation = topImg.Frames.Count == (card.IsAnimatedImage ? image.Frames.Count : 1);
-                for (int i = 0; i < topImg.Frames.Count; i++)
+                int frames = topImg.Frames.Count;
+                bool allowAnimation = frames == (card.IsAnimatedImage ? image.Frames.Count : 1);
+                if (!allowAnimation)
                 {
-                    using var topImageFrame = topImg.Frames.CloneFrame(i);
-                    using var bottomImageFrame = bottomImg.Frames.CloneFrame(i);
+                    // only the first frame is drawn, the rest would stay in memory for nothing
+                    while (image.Frames.Count > 1)
+                        image.Frames.RemoveFrame(image.Frames.Count - 1);
+                }
+
+                for (int i = 0; i < frames; i++)
+                {
+                    using var topImageFrame = TakeFirstFrame(topImg);
+                    using var bottomImageFrame = TakeFirstFrame(bottomImg);
 
                     using var newFrame = new Image<Rgba32>(475, 667, Color.Transparent.ToPixel<Rgba32>());
                     TransferFrameData(newFrame, topImageFrame);
 
-                    using var charFrame = allowAnimation ? image.Frames.CloneFrame(i) : image.CloneAs<Rgba32>();
+                    using var charFrame = allowAnimation ? TakeFirstFrame(image) : null;
                     newFrame.Mutate(x => x.DrawImage(bottomImageFrame, new Point(0, 0), 1));
-                    newFrame.Mutate(x => x.DrawImage(charFrame, new Point(0, 0), 1));
+                    newFrame.Mutate(x => x.DrawImage(charFrame ?? image, new Point(0, 0), 1));
                     newFrame.Mutate(x => x.DrawImage(topImageFrame, new Point(0, 0), 1));
                     newFrame.Mutate(x => x.DrawImage(dere, new Point(0, 0), 1));
 
@@ -1735,25 +1751,27 @@ namespace Sanakan.Services
                 using (var image = cardImg is null ? characterImg : cardImg)
                 {
                     int startY = 0;
-                    if (characterImg.Width != image.Width)
-                    {
-                        image.Mutate(x => x.Resize(new ResizeOptions
-                        {
-                            Mode = ResizeMode.Max,
-                            Size = new Size(characterImg.Width, 0)
-                        }));
-
-                        if (characterImg.Height > image.Height)
-                            startY = (characterImg.Height / 2) - (image.Height / 2);
-                    }
+                    bool resize = characterImg.Width != image.Width;
 
                     var animation = new Image<Rgba32>(475, 667, Color.Transparent.ToPixel<Rgba32>());
                     animation.Metadata.GetWebpMetadata().RepeatCount = 0;
 
-                    for (int i = 0; i < image.Frames.Count; i++)
+                    int frames = image.Frames.Count;
+                    for (int i = 0; i < frames; i++)
                     {
                         using var newFrame = new Image<Rgba32>(475, 667, Color.Transparent.ToPixel<Rgba32>());
-                        using var oldFrame = image.Frames.CloneFrame(i);
+                        using var oldFrame = TakeFirstFrame(image);
+                        if (resize)
+                        {
+                            oldFrame.Mutate(x => x.Resize(new ResizeOptions
+                            {
+                                Mode = ResizeMode.Max,
+                                Size = new Size(characterImg.Width, 0)
+                            }));
+
+                            if (characterImg.Height > oldFrame.Height)
+                                startY = (characterImg.Height / 2) - (oldFrame.Height / 2);
+                        }
                         TransferFrameData(newFrame, oldFrame);
 
                         using var newFrameChar = characterImg.CloneAs<Rgba32>();
