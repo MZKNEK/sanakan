@@ -68,6 +68,29 @@ namespace Artifacts
             Assert.All(result.Commands, x => Assert.Contains(x.Command.Name, new[] { expected, "oferta" }));
         }
 
+        // only the overload whose arguments parse can run
+        [Theory]
+        [InlineData("rózga 54861", "rózga", 1)]
+        [InlineData("rozga 1000000005", "rózga", 1)]
+        [InlineData("rózga \"Ala Nowak\" \"Mój tytuł\" https://example.com/ala", "rózga", 3)]
+        [InlineData("rózga wycofaj 12", "rózga wycofaj", 1)]
+        [InlineData("wand cancel 12", "rózga wycofaj", 1)]
+        [InlineData("rózgi", "rózgi", 0)]
+        public async Task WandCommands_ParseToOneOverload(string input, string expected, int arguments)
+        {
+            var search = (await AllCommandsAsync()).Search(input);
+            Assert.True(search.IsSuccess);
+
+            var parsed = new System.Collections.Generic.List<CommandMatch>();
+            foreach (var match in search.Commands.Where(x => x.Command.Module.Group == null))
+                if ((await match.ParseAsync(null, search, PreconditionResult.FromSuccess(), null)).IsSuccess)
+                    parsed.Add(match);
+
+            var only = Assert.Single(parsed);
+            Assert.Equal(expected, only.Command.Name);
+            Assert.Equal(arguments, only.Command.Parameters.Count);
+        }
+
         [Theory]
         [InlineData("dev nieobecni", "nieobecni")]
         [InlineData("dev nieobecni usuń", "nieobecni usuń")]
@@ -75,6 +98,12 @@ namespace Artifacts
         [InlineData("dev mvacc 10 20", "mvacc")]
         [InlineData("dev mvacc undo 5", "mvacc undo")]
         [InlineData("dev mvacc list", "mvacc list")]
+        [InlineData("dev rózgi", "rózgi")]
+        [InlineData("dev rozgi", "rózgi")]
+        [InlineData("dev rózga ok 12", "rózga ok")]
+        [InlineData("dev rózga ok 12 1000000005", "rózga ok")]
+        [InlineData("dev rózga odrzuć 12 brak opisu", "rózga odrzuć")]
+        [InlineData("dev rozga odrzuc 12", "rózga odrzuć")]
         public async Task DevCommands_AreFound(string input, string expected)
         {
             var result = (await AllCommandsAsync()).Search(input);

@@ -98,6 +98,7 @@ namespace Sanakan.Database
         public DbSet<CardOffer> CardOffers { get; set; }
         public DbSet<CardOfferCard> CardOfferCards { get; set; }
         public DbSet<CardOfferRevision> CardOfferRevisions { get; set; }
+        public DbSet<CharacterRequest> CharacterRequests { get; set; }
 
         public const string PictureKindSql = "CASE WHEN CustomImage IS NULL THEN (CASE WHEN Image IS NULL THEN 0 ELSE 1 END) ELSE (CASE WHEN IsAnimatedImage THEN 3 ELSE 2 END) END";
         public const string CursedSql = "CASE WHEN Curse <> 0 THEN 1 ELSE 0 END";
@@ -667,6 +668,17 @@ namespace Sanakan.Database
             {
                 entity.HasKey(e => new { e.OfferId, e.CardId });
                 entity.HasOne(e => e.Offer).WithMany(e => e.Cards).HasForeignKey(e => e.OfferId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CharacterRequest>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.Status);
+                entity.HasIndex(e => new { e.UserId, e.Status });
+                entity.Property(e => e.Name).HasMaxLength(Services.PocketWaifu.CharacterRequests.NameMaxLength);
+                entity.Property(e => e.Title).HasMaxLength(Services.PocketWaifu.CharacterRequests.TitleMaxLength);
+                entity.Property(e => e.Link).HasMaxLength(Services.PocketWaifu.CharacterRequests.LinkMaxLength);
+                entity.Property(e => e.Reason).HasMaxLength(Services.PocketWaifu.CharacterRequests.ReasonMaxLength);
             });
 
             modelBuilder.Entity<CardOfferRevision>(entity =>

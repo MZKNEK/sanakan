@@ -2550,6 +2550,87 @@ namespace Sanakan.Modules
             }
         }
 
+        [Command("rózgi", RunMode = RunMode.Async), Priority(1), RequireDev]
+        [Alias("rozgi")]
+        [Summary("wypisuje czekające zgłoszenia wymyślonych postaci z magicznej rózgi")]
+        [Remarks("")]
+        public async Task ShowCharacterRequestsAsync()
+        {
+            List<CharacterRequest> requests;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                requests = await CharacterRequests.ListPendingAsync(db);
+            }
+
+            if (requests.Count == 0)
+            {
+                await SafeReplyAsync("", embed: "Nie ma czekających zgłoszeń.".ToEmbedMessage(EMType.Info).Build());
+                return;
+            }
+
+            var rows = requests.Select(x => $"{CharacterRequests.Describe(x)} od <@{x.UserId}>")
+                .Prepend($"Przyjęcie: `{Config.Get().Prefix}dev rózga ok numer [id wymyślonej postaci]`, odrzucenie: `{Config.Get().Prefix}dev rózga odrzuć numer [powód]`");
+            await _helper.SendEmbedsOnDMAsync(Context.User, _helper.BuildEmbedsFormTextRows(rows));
+            await SafeReplyAsync("", embed: $"{Context.User.Mention} lista {requests.Count} zgłoszeń jest na PW.".ToEmbedMessage(EMType.Info).Build());
+        }
+
+        [Command("rózga ok", RunMode = RunMode.Async), Priority(2), RequireDev]
+        [Alias("rozga ok")]
+        [Summary("przyjmuje zgłoszenie postaci z magicznej rózgi i daje graczowi kartę (id istniejącej wymyślonej postaci dokłada kartę do niej zamiast tworzyć nową)")]
+        [Remarks("12")]
+        public async Task AcceptCharacterRequestAsync([Summary("numer zgłoszenia")] ulong id, [Summary("id istniejącej wymyślonej postaci (opcjonalne)")] ulong characterId = 0)
+            => await DecideCharacterRequestAsync(id, db => CharacterRequests.AcceptAsync(db, _waifu, _time.Now(), id, Context.User.Id, characterId));
+
+        [Command("rózga odrzuć", RunMode = RunMode.Async), Priority(2), RequireDev]
+        [Alias("rozga odrzuc", "rózga odrzuc", "rozga odrzuć")]
+        [Summary("odrzuca zgłoszenie postaci z magicznej rózgi, rózga wraca do gracza")]
+        [Remarks("12 brak informacji o postaci")]
+        public async Task RejectCharacterRequestAsync([Summary("numer zgłoszenia")] ulong id, [Summary("powód (opcjonalny)"), Remainder] string reason = null)
+            => await DecideCharacterRequestAsync(id, db => CharacterRequests.RejectAsync(db, _time.Now(), id, Context.User.Id, reason));
+
+        // the decision runs in the queue of the player who made the request
+        private async Task DecideCharacterRequestAsync(ulong id, Func<Database.DatabaseContext, Task<CharacterRequests.Result>> decide)
+        {
+            CharacterRequest found;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                found = await CharacterRequests.FindAsync(db, id);
+            }
+
+            if (found == null)
+            {
+                await SafeReplyAsync("", embed: CharacterRequests.ErrorText(CharacterRequests.RequestError.NotFound).ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            CharacterRequests.Result result = null;
+            var outcome = await CharacterRequests.RunAsPlayerAsync(_executor, $"rózga #{id}", found.UserId, async () =>
+            {
+                using var db = new Database.DatabaseContext(Config);
+                result = await decide(db);
+                if (result.Ok)
+                    await CharacterRequests.NotifyAsync(Context.Client, result.Request, result.Card);
+            });
+
+            if (outcome != CharacterRequests.RunOutcome.Done)
+            {
+                await SafeReplyAsync("", embed: (outcome == CharacterRequests.RunOutcome.QueueFull ? "Kolejka poleceń jest pełna, spróbuj za chwilę."
+                    : "Gracz ma długą kolejkę poleceń, decyzja wykona się z opóźnieniem.").ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            if (!result.Ok)
+            {
+                await SafeReplyAsync("", embed: CharacterRequests.ErrorText(result.Error).ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            var done = result.Card != null
+                ? $"Przyjęto zgłoszenie #{id}, <@{result.Request.UserId}> otrzymał {result.Card.GetString(false, false, true)} (postać {result.Card.Character})."
+                : $"Odrzucono zgłoszenie #{id}, rózga wróciła do <@{result.Request.UserId}>.";
+            await SafeReplyAsync("", embed: done.ToEmbedMessage(EMType.Success).Build());
+        }
+
         [Command("mcard"), Priority(1), RequireDev]
         [Summary("zamienia kartę")]
         [Remarks("54861 SSS 100 100 1000")]

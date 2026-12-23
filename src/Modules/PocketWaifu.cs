@@ -4142,6 +4142,100 @@ namespace Sanakan.Modules
             await SafeReplyAsync("", embed: res.ToEmbedMessage($"{Context.User.Mention} ").Build());
         }
 
+        [Command("rózga")]
+        [Alias("rozga", "wand")]
+        [Summary("zużywa magiczną rózgę na kartę postaci z shindena (od razu) albo zgłasza kolejną kartę wymyślonej postaci (rózga wraca, gdy zgłoszenie zostanie odrzucone lub wycofane)")]
+        [Remarks("54861"), RequireWaifuCommandChannel]
+        public async Task RequestCharacterCardAsync([Summary("id postaci")] ulong characterId)
+        {
+            CharacterRequests.Result result;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                result = await CharacterRequests.CreateAsync(db, _waifu, _time.Now(), _shinden.GetCharacterInfoWithStatusAsync, Context.User.Id, characterId, null, null, null);
+            }
+            await ReplyCharacterRequestAsync(result);
+        }
+
+        [Command("rózga")]
+        [Alias("rozga", "wand")]
+        [Summary("zgłasza nową, wymyśloną postać do stworzenia karty; zabiera magiczną rózgę, która wraca, gdy zgłoszenie zostanie odrzucone lub wycofane")]
+        [Remarks("\"Imię Nazwisko\" \"Tytuł\" https://link.do/informacji"), RequireWaifuCommandChannel]
+        public async Task RequestCustomCharacterCardAsync([Summary("imię i nazwisko postaci")] string name, [Summary("tytuł")] string title,
+            [Summary("link z informacjami o postaci")] string link)
+        {
+            CharacterRequests.Result result;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                result = await CharacterRequests.CreateAsync(db, _waifu, _time.Now(), _shinden.GetCharacterInfoWithStatusAsync, Context.User.Id, 0, name, title, link);
+            }
+            await ReplyCharacterRequestAsync(result);
+        }
+
+        private async Task ReplyCharacterRequestAsync(CharacterRequests.Result result)
+        {
+            if (!result.Ok)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} {CharacterRequests.ErrorText(result.Error)}".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            if (result.Card != null)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} {CharacterRequests.Wand.Name()} zadziałała, otrzymujesz {result.Card.GetString(false, false, true)}."
+                    .ToEmbedMessage(EMType.Success).Build());
+                return;
+            }
+
+            await SafeReplyAsync("", embed: ($"{Context.User.Mention} wysłano zgłoszenie {CharacterRequests.Describe(result.Request)}. Czeka na decyzję administracji, "
+                + $"do tego czasu możesz je wycofać: `{Config.Get().Prefix}rózga wycofaj {result.Request.Id}`.").ToEmbedMessage(EMType.Success).Build());
+        }
+
+        [Command("rózga wycofaj")]
+        [Priority(1)]
+        [Alias("rozga wycofaj", "wand cancel")]
+        [Summary("wycofuje czekające zgłoszenie postaci, magiczna rózga wraca")]
+        [Remarks("12"), RequireWaifuCommandChannel]
+        public async Task CancelCharacterRequestAsync([Summary("numer zgłoszenia")] ulong id)
+        {
+            CharacterRequests.Result result;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                result = await CharacterRequests.CancelAsync(db, _time.Now(), id, Context.User.Id);
+            }
+
+            if (!result.Ok)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} {CharacterRequests.ErrorText(result.Error)}".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            await SafeReplyAsync("", embed: $"{Context.User.Mention} wycofano zgłoszenie #{result.Request.Id}, {CharacterRequests.Wand.Name()} wraca do Ciebie."
+                .ToEmbedMessage(EMType.Success).Build());
+        }
+
+        [Command("rózgi", RunMode = RunMode.Async)]
+        [Alias("rozgi", "wands")]
+        [Summary("wypisuje Twoje ostatnie zgłoszenia postaci z magicznej rózgi")]
+        [Remarks(""), RequireWaifuCommandChannel]
+        public async Task ShowCharacterRequestsAsync()
+        {
+            List<CharacterRequest> requests;
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                requests = await CharacterRequests.ListAsync(db, Context.User.Id, null, 10);
+            }
+
+            if (requests.Count == 0)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz zgłoszeń postaci.".ToEmbedMessage(EMType.Info).Build());
+                return;
+            }
+
+            var rows = requests.Select(x => $"{CharacterRequests.Describe(x)} - {CharacterRequests.StatusText(x.Status)}"
+                + (x.Status == CharacterRequestStatus.Rejected && x.Reason != null ? $" ({x.Reason})" : ""));
+            await SafeReplyAsync("", embed: $"{Context.User.Mention} Twoje zgłoszenia:\n{string.Join("\n", rows)}".ToEmbedMessage(EMType.Info).Build());
+        }
+
         // checks shared by both ways of starting an exchange; null when the refusal was already sent
         private async Task<ExchangeSession> PrepareExchangeAsync(Database.DatabaseContext db, SocketGuildUser user2, string tag)
         {
