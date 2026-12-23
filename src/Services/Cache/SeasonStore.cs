@@ -2,11 +2,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
 using Sanakan.Extensions;
 using Sanakan.ShindenCompat.Models;
 using Sanakan.ShindenCompat.Models.Entities;
@@ -21,10 +19,8 @@ namespace Sanakan.Services.Cache
         public List<ulong> Titles { get; set; } = new List<ulong>();
         public List<ulong> Characters { get; set; } = new List<ulong>();
 
-        [JsonIgnore]
         public string Key => KeyOf(Year, Season);
 
-        [JsonIgnore]
         public int Index => IndexOf(Year, Season);
 
         public string Name()
@@ -43,9 +39,16 @@ namespace Sanakan.Services.Cache
 
         public static int IndexOf(int year, AnimeSeason season) => year * 4 + (int)season;
 
-        public static (int Year, AnimeSeason Season) FromIndex(int index) => (index / 4, (AnimeSeason)(index % 4));
-
         public static (int Year, AnimeSeason Season) Of(DateTime date) => (date.Year, (AnimeSeason)((date.Month - 1) / 3));
+
+        public static SeasonSnapshot From(int year, AnimeSeason season, CurrentSeason value, DateTime now) => new SeasonSnapshot
+        {
+            Year = year,
+            Season = season,
+            UpdatedAt = now,
+            Titles = (value.Titles ?? new List<ulong>()).Distinct().ToList(),
+            Characters = (value.Characters ?? new List<ulong>()).Distinct().ToList(),
+        };
 
         public static bool TryParseKey(string key, out int year, out AnimeSeason season)
         {
@@ -70,99 +73,89 @@ namespace Sanakan.Services.Cache
         }
     }
 
-    // Each season is kept in its own file and only grows, so packs granted earlier can still be opened.
+    // Error tells why the last fetch failed, Season may then still hold an older copy;
+    // Empty means Shinden has no such season, anything else that it did not answer.
+    public record SeasonResult(SeasonSnapshot Season, string Error)
+    {
+        public bool NotFound => Season == null && Error == SeasonStore.Empty;
+    }
+
+    // Seasons are fetched from Shinden when needed and kept in memory only, any season can be fetched again.
     public class SeasonStore
     {
-        // below this share of today's titles already known, Shinden is considered to have moved to the next season
-        public const double SwitchOverlap = 0.5;
-
-        // not *.json, so it is never read as a season
-        private const string CurrentFile = "current.txt";
+        public const string Empty = "Empty response";
 
         private readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
-        private readonly Lock _loadLock = new();
         private readonly Dictionary<string, SeasonSnapshot> _seasons = new Dictionary<string, SeasonSnapshot>();
+        private readonly Dictionary<string, (DateTime At, string Error)> _failed = new Dictionary<string, (DateTime At, string Error)>();
         private readonly TimeSpan _maxAge;
         private readonly TimeSpan _retryAfter;
-        private readonly string _dir;
-        private readonly ILogger _logger;
-        private SeasonSnapshot _current;
-        private DateTime _failedAt = DateTime.MinValue;
-        private bool _loaded;
+        private string _currentKey;
+        private DateTime _currentAt = DateTime.MinValue;
+        private DateTime _currentFailedAt = DateTime.MinValue;
 
-        public SeasonStore(TimeSpan maxAge, TimeSpan retryAfter, string dir = null, ILogger logger = null)
+        public SeasonStore(TimeSpan maxAge, TimeSpan retryAfter)
         {
             _maxAge = maxAge;
             _retryAfter = retryAfter;
-            _dir = dir;
-            _logger = logger;
-            _loaded = dir == null;
         }
 
         public string LastError { get; private set; }
 
-        public SeasonSnapshot Get(string key)
+        public DateTime? FailedAt => _currentFailedAt == DateTime.MinValue ? null : _currentFailedAt;
+
+        public SeasonSnapshot Current => Peek(_currentKey);
+
+        public SeasonSnapshot Peek(string key)
         {
-            EnsureLoaded();
             lock (_seasons)
                 return key != null && _seasons.TryGetValue(key, out var season) ? season : null;
         }
 
-        public DateTime? FailedAt => _failedAt == DateTime.MinValue ? null : _failedAt;
-
         public List<SeasonSnapshot> All()
         {
-            EnsureLoaded();
             lock (_seasons)
                 return _seasons.Values.OrderByDescending(x => x.Index).ToList();
         }
 
-        public SeasonSnapshot Current
-        {
-            get
-            {
-                EnsureLoaded();
-                return _current;
-            }
-        }
-
-        // fetch returns null or throws when there is nothing usable
+        // the season Shinden calls current, kept until it is older than maxAge; fetch returns null or throws when there is nothing usable
         public async Task<SeasonSnapshot> GetCurrentAsync(Func<Task<CurrentSeason>> fetch, DateTime now, bool force = false)
         {
-            EnsureLoaded();
-            if (!force && !NeedsRefresh(now)) return _current;
+            if (!force && !CurrentNeedsRefresh(now)) return Current;
 
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (!force && !NeedsRefresh(now)) return _current;
+                if (!force && !CurrentNeedsRefresh(now)) return Current;
 
                 try
                 {
                     var value = await fetch().ConfigureAwait(false);
-                    if (value != null && (!value.Titles.IsNullOrEmpty() || !value.Characters.IsNullOrEmpty()))
+                    if (HasData(value))
                     {
-                        var (year, season) = Target(_current, value, now);
-                        var merged = Merge(Get(SeasonSnapshot.KeyOf(year, season)), year, season, value, now);
+                        var (year, season) = value.Year.HasValue && value.Season.HasValue
+                            ? (value.Year.Value, value.Season.Value) : SeasonSnapshot.Of(now);
+
+                        var snapshot = SeasonSnapshot.From(year, season, value, now);
                         lock (_seasons)
                         {
-                            _seasons[merged.Key] = merged;
-                            _current = merged;
+                            _seasons[snapshot.Key] = snapshot;
+                            _failed.Remove(snapshot.Key);
+                            _currentKey = snapshot.Key;
                         }
+                        _currentAt = now;
                         LastError = null;
-                        await SaveAsync(merged).ConfigureAwait(false);
-                        await SaveCurrentAsync(merged).ConfigureAwait(false);
-                        return merged;
+                        return snapshot;
                     }
-                    LastError = "Empty response";
+                    LastError = Empty;
                 }
                 catch (Exception ex)
                 {
                     LastError = ex.Message;
                 }
 
-                _failedAt = now;
-                return _current;
+                _currentFailedAt = now;
+                return Current;
             }
             finally
             {
@@ -170,38 +163,43 @@ namespace Sanakan.Services.Cache
             }
         }
 
-        // fills the season the response is tagged with, the current season stays as it was
-        public async Task<(SeasonSnapshot Season, string Error)> FillAsync(Func<Task<CurrentSeason>> fetch, DateTime now)
+        // a season kept in memory is returned until it is older than maxAge, a failed fetch is retried after retryAfter;
+        // when Shinden does not answer an older copy is returned
+        public async Task<SeasonResult> GetAsync(int year, AnimeSeason season, Func<Task<CurrentSeason>> fetch, DateTime now, bool force = false)
         {
-            EnsureLoaded();
+            var key = SeasonSnapshot.KeyOf(year, season);
+            if (!force && TryCached(key, now, out var cached)) return cached;
+
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                CurrentSeason value;
+                if (!force && TryCached(key, now, out cached)) return cached;
+
+                string error;
                 try
                 {
-                    value = await fetch().ConfigureAwait(false);
+                    var value = await fetch().ConfigureAwait(false);
+                    if (HasData(value))
+                    {
+                        var snapshot = SeasonSnapshot.From(year, season, value, now);
+                        lock (_seasons)
+                        {
+                            _seasons[key] = snapshot;
+                            _failed.Remove(key);
+                        }
+                        return new SeasonResult(snapshot, null);
+                    }
+                    error = Empty;
                 }
                 catch (Exception ex)
                 {
-                    return (null, ex.Message);
+                    error = ex.Message;
                 }
 
-                if (value == null || (value.Titles.IsNullOrEmpty() && value.Characters.IsNullOrEmpty()))
-                    return (null, "Empty response");
-
-                if (!value.Year.HasValue || !value.Season.HasValue)
-                    return (null, "Response without season");
-
-                var merged = Merge(Get(SeasonSnapshot.KeyOf(value.Year.Value, value.Season.Value)), value.Year.Value, value.Season.Value, value, now);
                 lock (_seasons)
-                {
-                    _seasons[merged.Key] = merged;
-                    if (_current?.Key == merged.Key)
-                        _current = merged;
-                }
-                await SaveAsync(merged).ConfigureAwait(false);
-                return (merged, null);
+                    _failed[key] = (now, error);
+
+                return new SeasonResult(Peek(key), error);
             }
             finally
             {
@@ -209,133 +207,29 @@ namespace Sanakan.Services.Cache
             }
         }
 
-        public static (int Year, AnimeSeason Season) Target(SeasonSnapshot current, CurrentSeason value, DateTime now)
+        private bool TryCached(string key, DateTime now, out SeasonResult result)
         {
-            if (value.Year.HasValue && value.Season.HasValue)
-                return (value.Year.Value, value.Season.Value);
-
-            var calendar = SeasonSnapshot.Of(now);
-            if (current == null)
-                return calendar;
-
-            if (!IsNewSeason(current, value.Titles ?? new List<ulong>()))
-                return (current.Year, current.Season);
-
-            // Shinden may switch before or after the calendar does, the new season is never the one being replaced
-            return SeasonSnapshot.FromIndex(Math.Max(SeasonSnapshot.IndexOf(calendar.Year, calendar.Season), current.Index + 1));
-        }
-
-        public static SeasonSnapshot Merge(SeasonSnapshot existing, int year, AnimeSeason season, CurrentSeason value, DateTime now)
-        {
-            var titles = value.Titles ?? new List<ulong>();
-            var characters = value.Characters ?? new List<ulong>();
-
-            // new lists instead of in-place changes, readers may still hold the old ones
-            return new SeasonSnapshot
+            lock (_seasons)
             {
-                Year = year,
-                Season = season,
-                UpdatedAt = now,
-                Titles = (existing?.Titles ?? new List<ulong>()).Union(titles).ToList(),
-                Characters = (existing?.Characters ?? new List<ulong>()).Union(characters).ToList(),
-            };
-        }
+                _seasons.TryGetValue(key, out var season);
+                var failed = _failed.TryGetValue(key, out var f) ? f : (At: DateTime.MinValue, Error: null);
 
-        private static bool IsNewSeason(SeasonSnapshot current, List<ulong> titles)
-        {
-            if (titles.Count == 0)
-                return false;
-
-            var known = new HashSet<ulong>(current.Titles);
-            return titles.Count(known.Contains) < titles.Count * SwitchOverlap;
-        }
-
-        private bool NeedsRefresh(DateTime now)
-        {
-            var updatedAt = _current?.UpdatedAt ?? DateTime.MinValue;
-            return now - updatedAt >= _maxAge && now - _failedAt >= _retryAfter;
-        }
-
-        private void EnsureLoaded()
-        {
-            if (_loaded) return;
-
-            lock (_loadLock)
-            {
-                if (_loaded) return;
-
-                try
+                if (season != null && now - season.UpdatedAt < _maxAge)
                 {
-                    if (Directory.Exists(_dir))
-                    {
-                        foreach (var file in Directory.GetFiles(_dir, "*.json"))
-                        {
-                            try
-                            {
-                                var season = JsonConvert.DeserializeObject<SeasonSnapshot>(File.ReadAllText(file));
-                                if (season?.Characters == null || season.Titles == null) continue;
-
-                                lock (_seasons)
-                                {
-                                    _seasons[season.Key] = season;
-                                    // without the pointer file the last one written is what Shinden reported most recently
-                                    if (_current == null || season.UpdatedAt > _current.UpdatedAt)
-                                        _current = season;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger?.LogError($"Seasons: loading {file}: {ex.Message}");
-                            }
-                        }
-
-                        var pointer = Path.Combine(_dir, CurrentFile);
-                        if (File.Exists(pointer))
-                        {
-                            var key = JsonConvert.DeserializeObject<string>(File.ReadAllText(pointer));
-                            lock (_seasons)
-                            {
-                                if (key != null && _seasons.TryGetValue(key, out var current))
-                                    _current = current;
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError($"Seasons: loading {_dir}: {ex.Message}");
+                    result = new SeasonResult(season, null);
+                    return true;
                 }
 
-                _loaded = true;
+                result = new SeasonResult(season, failed.Error);
+                // a season Shinden does not have is not asked for again on every pack opened
+                return now - failed.At < _retryAfter;
             }
         }
 
-        private async Task SaveAsync(SeasonSnapshot season)
-        {
-            if (_dir == null) return;
+        private static bool HasData(CurrentSeason value)
+            => value != null && (!value.Titles.IsNullOrEmpty() || !value.Characters.IsNullOrEmpty());
 
-            try
-            {
-                await CacheFile.WriteAsync(Path.Combine(_dir, $"{season.Key}.json"), season).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError($"Seasons: saving {season.Key}: {ex.Message}");
-            }
-        }
-
-        private async Task SaveCurrentAsync(SeasonSnapshot season)
-        {
-            if (_dir == null) return;
-
-            try
-            {
-                await CacheFile.WriteAsync(Path.Combine(_dir, CurrentFile), season.Key).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError($"Seasons: saving current: {ex.Message}");
-            }
-        }
+        private bool CurrentNeedsRefresh(DateTime now)
+            => now - _currentAt >= _maxAge && now - _currentFailedAt >= _retryAfter;
     }
 }

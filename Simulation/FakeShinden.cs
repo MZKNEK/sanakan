@@ -48,7 +48,7 @@ public sealed class FakeShinden
             ["compat", "php-api", "title", var id, "info"] when ulong.TryParse(id, out var titleId) => TitleInfo(titleId),
             ["compat", "php-api", "user", var id, "info"] when ulong.TryParse(id, out var userId) => User(userId),
             ["compat", "php-api", "user", _, "last_view" or "last_read"] => new JsonArray(),
-            ["compat", "php-api", "anime", "current-season"] => Season(),
+            ["compat", "php-api", "anime", "current-season"] => Season(context.Request.Query["year"], context.Request.Query["season"]),
             ["v1", "search", ..] => new JsonArray(),
             _ => null,
         };
@@ -214,7 +214,8 @@ public sealed class FakeShinden
         ["mean_anime_score"] = new JsonObject { ["mean_score"] = "7.4", ["scores_cnt"] = "120" },
     };
 
-    private JsonObject Season()
+    // a season asked for by key comes back tagged with it, like Shinden does
+    private JsonObject Season(string year = null, string season = null)
     {
         var titles = Enumerable.Range(0, 20).Select(x => FirstTitle + (ulong)x).ToList();
         var links = new JsonArray();
@@ -230,7 +231,7 @@ public sealed class FakeShinden
         }
         return new JsonObject
         {
-            ["season"] = new JsonObject { ["year"] = 2026, ["season"] = "fall" },
+            ["season"] = new JsonObject { ["year"] = int.TryParse(year, out var y) ? y : 2026, ["season"] = string.IsNullOrEmpty(season) ? "fall" : season },
             ["updated_at"] = "2026-11-01 12:00:00",
             ["titles"] = new JsonArray(titles.Select(x => (JsonNode)x).ToArray()),
             ["characters"] = characters,

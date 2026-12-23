@@ -27,7 +27,7 @@ namespace Artifacts
         private readonly SqliteConnection _connection = new SqliteConnection("Data Source=:memory:");
         private readonly FakeExecutor _executor = new FakeExecutor { RunImmediately = true };
         private readonly FixedTime _time = new FixedTime { Value = new DateTime(2026, 11, 7, 12, 0, 0) };
-        private readonly string _dir = Path.Combine(Path.GetTempPath(), "sanakan-season-api-" + Guid.NewGuid().ToString("N"));
+        private readonly SeasonShindenStub _shinden = new SeasonShindenStub { Current = SeasonShindenStub.Season(2026, "fall", 15) };
 
         private sealed class TestDatabase : DatabaseContext
         {
@@ -59,18 +59,11 @@ namespace Artifacts
         public void Dispose()
         {
             _connection.Dispose();
-            if (Directory.Exists(_dir))
-                Directory.Delete(_dir, true);
         }
 
         private TestDatabase Open() => new TestDatabase(_connection);
 
-        private async Task SaveSeasonAsync(int year, AnimeSeason season, DateTime updatedAt) => await CacheFile.WriteAsync(
-            Path.Combine(_dir, "seasons", $"{SeasonSnapshot.KeyOf(year, season)}.json"),
-            new SeasonSnapshot { Year = year, Season = season, UpdatedAt = updatedAt, Titles = new List<ulong> { 1 }, Characters = new List<ulong> { 15 } });
-
-        private TestController Controller(bool withSeasons = true) => ControllerHarness.Attach(new TestController(_executor, _time,
-            new Sanakan.Services.Shinden(null, null, null, new ListLogger(), _time, withSeasons ? _dir : null), Open));
+        private TestController Controller() => ControllerHarness.Attach(new TestController(_executor, _time, _shinden.Service(_time), Open));
 
         private static List<CardBoosterPack> SeasonPacks(string season = null) => new List<CardBoosterPack>
         {
@@ -86,9 +79,6 @@ namespace Artifacts
         [Fact]
         public async Task SeasonPoolWithoutKey_GetsCurrentSeason()
         {
-            await SaveSeasonAsync(2026, AnimeSeason.Summer, _time.Value.AddMonths(-2));
-            await SaveSeasonAsync(2026, AnimeSeason.Autumn, _time.Value);
-
             var res = await Controller().GiveShindenUserAPacksAsync(ShindenId, SeasonPacks(), $"key-{Guid.NewGuid():N}");
 
             Assert.IsType<UserWithToken>(res.Value);
@@ -99,10 +89,9 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task SeasonPoolWithKey_GetsThatSeason()
+        public async Task SeasonPoolWithKey_GetsThatSeasonFromShinden()
         {
-            await SaveSeasonAsync(2026, AnimeSeason.Summer, _time.Value.AddMonths(-2));
-            await SaveSeasonAsync(2026, AnimeSeason.Autumn, _time.Value);
+            _shinden.Seasons["2026-summer"] = SeasonShindenStub.Season(2026, "summer", 16);
 
             var res = await Controller().GiveShindenUserAPacksAsync(ShindenId, SeasonPacks(" 2026-SUMMER "), $"key-{Guid.NewGuid():N}");
 
@@ -111,10 +100,8 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task UnknownSeason_Returns404AndAddsNothing()
+        public async Task SeasonShindenDoesNotHave_Returns404AndAddsNothing()
         {
-            await SaveSeasonAsync(2026, AnimeSeason.Autumn, _time.Value);
-
             var res = await Controller().GiveShindenUserAPacksAsync(ShindenId, SeasonPacks("2019-winter"), $"key-{Guid.NewGuid():N}");
 
             Assert.Equal(404, res.StatusOf());
@@ -122,10 +109,14 @@ namespace Artifacts
             Assert.Empty(_executor.Added);
         }
 
-        [Fact]
-        public async Task NoSeasonKnown_Returns503AndAddsNothing()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("2026-summer")]
+        public async Task ShindenDown_Returns503AndAddsNothing(string season)
         {
-            var res = await Controller(withSeasons: false).GiveShindenUserAPacksAsync(ShindenId, SeasonPacks(), $"key-{Guid.NewGuid():N}");
+            _shinden.Down = true;
+
+            var res = await Controller().GiveShindenUserAPacksAsync(ShindenId, SeasonPacks(season), $"key-{Guid.NewGuid():N}");
 
             Assert.Equal(503, res.StatusOf());
             Assert.Empty(SavedPacks());
@@ -136,12 +127,13 @@ namespace Artifacts
         {
             var packs = new List<CardBoosterPack> { new CardBoosterPack { Name = PackName, Count = 1, Pool = new BoosterPackPool { Type = CardsPoolType.Title, TitleId = 5, Season = "2026-autumn" } } };
 
-            var res = await Controller(withSeasons: false).GiveShindenUserAPacksAsync(ShindenId, packs, $"key-{Guid.NewGuid():N}");
+            var res = await Controller().GiveShindenUserAPacksAsync(ShindenId, packs, $"key-{Guid.NewGuid():N}");
 
             Assert.IsType<UserWithToken>(res.Value);
             var pack = Assert.Single(SavedPacks());
             Assert.Null(pack.Season);
             Assert.Equal(5ul, pack.Title);
+            Assert.Equal(0, _shinden.Requests);
         }
     }
 }

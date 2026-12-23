@@ -3159,7 +3159,7 @@ namespace Sanakan.Modules
         }
 
         [Command("season", RunMode = RunMode.Async), Priority(1), RequireDevOrTester]
-        [Summary("wyświetla zapisane sezony anime z pakietów sezonowych (podanie klucza - szczegóły sezonu)")]
+        [Summary("wyświetla sezony anime trzymane w pamięci (podanie klucza - szczegóły sezonu, w razie potrzeby pobranego z shindena)")]
         [Remarks("2026-autumn")]
         public async Task ShowSeasonsAsync([Summary("klucz sezonu (niepodanie - lista)")]string key = null)
         {
@@ -3168,37 +3168,41 @@ namespace Sanakan.Modules
 
             if (key != null)
             {
-                var season = store.Get(NormalizeSeasonKey(key));
+                var result = await _shinden.GetSeasonAsync(key);
+                var season = result.Season;
                 if (season == null)
                 {
-                    await SafeReplyAsync("", embed: $"Nie znaleziono sezonu `{key}`.".ToEmbedMessage(EMType.Error).Build());
+                    await SafeReplyAsync("", embed: SeasonError(key, result).ToEmbedMessage(EMType.Error).Build());
                     return;
                 }
 
+                var inPool = await _shinden.CountInPoolAsync(CharacterPoolType.Anime, season.Characters);
                 var titles = string.Join(", ", season.Titles.Take(20).Select(x => $"[{x}]({ShindenCompat.Url.GetSeriesURL(x)})"));
                 var details = $"**Sezon:** `{season.Key}` ({season.Name()}){(season.Key == current?.Key ? " - bieżący" : "")}\n"
-                    + $"**Aktualizacja:** {season.UpdatedAt.ToShortDateTime()}\n"
-                    + $"**Tytuły:** {season.Titles.Count}\n**Postacie:** {season.Characters.Count}\n\n"
+                    + $"**Pobrany:** {season.UpdatedAt.ToShortDateTime()}{(result.Error == null ? "" : $" (ostatnie pobranie: `{result.Error}`)")}\n"
+                    + $"**Tytuły:** {season.Titles.Count}\n**Postacie:** {season.Characters.Count}\n"
+                    + $"**Postacie w puli anime:** {(inPool.HasValue ? $"{inPool}/{season.Characters.Count}" : "`pula niedostępna`")} (pozostałe są przy losowaniu pobierane z shindena)\n\n"
                     + $"**Tytuły (do 20):** {(titles == "" ? "-" : titles)}\n\n"
                     + $"Pełna lista: `dev season dump {season.Key}`";
 
-                await SafeReplyAsync("", embed: details.TrimToLength().ToEmbedMessage(EMType.Info).Build());
+                await SafeReplyAsync("", embed: details.TrimToLength().ToEmbedMessage(result.Error == null ? EMType.Info : EMType.Warning).Build());
                 return;
             }
 
             var seasons = store.All();
             var list = seasons.Count == 0 ? "`brak`" : string.Join("\n", seasons.Select(x =>
-                $"{(x.Key == current?.Key ? "▶" : "•")} `{x.Key}` - tytuły: {x.Titles.Count}, postacie: {x.Characters.Count}, aktualizacja: {x.UpdatedAt.ToShortDateTime()}"));
+                $"{(x.Key == current?.Key ? "▶" : "•")} `{x.Key}` - tytuły: {x.Titles.Count}, postacie: {x.Characters.Count}, pobrany: {x.UpdatedAt.ToShortDateTime()}"));
 
             var info = $"**Bieżący:** `{current?.Key ?? "brak"}`\n"
-                + $"**Ostatni błąd pobrania:** {(store.LastError == null ? "`brak`" : $"`{store.LastError}` ({store.FailedAt?.ToShortDateTime()})")}\n\n"
-                + $"**Sezony:**\n{list}";
+                + $"**Ostatni błąd pobrania bieżącego:** {(store.LastError == null ? "`brak`" : $"`{store.LastError}` ({store.FailedAt?.ToShortDateTime()})")}\n\n"
+                + $"**Sezony w pamięci:**\n{list}\n\n"
+                + "Sezony nie są zapisywane, każdy pobiera się z shindena przy pierwszym użyciu i odświeża po dobie.";
 
             await SafeReplyAsync("", embed: info.TrimToLength().ToEmbedMessage(store.LastError == null ? EMType.Info : EMType.Warning).Build());
         }
 
         [Command("season raw", RunMode = RunMode.Async), Priority(2), RequireDevOrTester]
-        [Summary("pobiera sezon z shindena bez zapisywania i pokazuje, co bot by z nim zrobił (niepodanie - bieżący)")]
+        [Summary("pobiera sezon z shindena bez zapamiętywania i pokazuje, co bot by z nim zrobił (niepodanie - bieżący)")]
         [Remarks("2026-fall")]
         public async Task ShowRawSeasonAsync([Summary("klucz sezonu")]string key = null)
         {
@@ -3218,85 +3222,59 @@ namespace Sanakan.Modules
             }
 
             var value = res.Body;
-            var current = _shinden.Seasons.Current;
             var tagged = value.Year.HasValue && value.Season.HasValue;
-            var target = key != null && !tagged ? (year, season) : Services.Cache.SeasonStore.Target(current, value, _time.Now());
+            var target = tagged ? (value.Year.Value, value.Season.Value) : key != null ? (year, season) : Services.Cache.SeasonSnapshot.Of(_time.Now());
             var targetKey = Services.Cache.SeasonSnapshot.KeyOf(target.Item1, target.Item2);
-            var existing = _shinden.Seasons.Get(targetKey);
+            var existing = _shinden.Seasons.Peek(targetKey);
 
-            var knownTitles = current == null ? 0 : value.Titles.Count(current.Titles.Contains);
             var newTitles = existing == null ? value.Titles.Count : value.Titles.Count(x => !existing.Titles.Contains(x));
             var newCharacters = existing == null ? value.Characters.Count : value.Characters.Count(x => !existing.Characters.Contains(x));
+            var goneCharacters = existing == null ? 0 : existing.Characters.Count(x => !value.Characters.Contains(x));
 
-            var decision = existing == null ? $"nowy sezon `{targetKey}`" : $"dopisanie do `{targetKey}`";
-            if (key == null && current != null && current.Key != targetKey) decision += " (zmiana bieżącego)";
-            var tag = tagged ? $"`{Services.Cache.SeasonSnapshot.KeyOf(value.Year.Value, value.Season.Value)}`" : "`brak`";
+            var decision = key != null && tagged && targetKey != Services.Cache.SeasonSnapshot.KeyOf(year, season)
+                ? $"odrzucenie - shinden zwrócił inny sezon niż `{Services.Cache.SeasonSnapshot.KeyOf(year, season)}`"
+                : existing == null ? $"nowy sezon `{targetKey}`" : $"podmiana `{targetKey}`";
+            var tag = tagged ? $"`{targetKey}`" : "`brak`";
 
             var linked = new HashSet<ulong>(value.CharacterTitles.Select(x => x.CharacterId));
             var perTitle = value.CharacterTitles.GroupBy(x => x.TitleId).Select(x => x.Count()).DefaultIfEmpty(0).ToList();
 
-            var info = $"**Tytuły:** {value.Titles.Count}\n**Postacie:** {value.Characters.Count}\n"
-                + $"**Znacznik sezonu od shindena:** {tag}\n"
+            var info = $"**Tytuły:** {value.Titles.Count}\n**Postacie:** {value.Characters.Count}\n**Sezon wg shindena:** {tag}\n"
                 + $"**Lista zmieniona na shindenie:** {(value.UpdatedAt.HasValue ? value.UpdatedAt.Value.ToShortDateTime() : "`brak`")}\n"
                 + $"**Powiązania postać-tytuł:** {value.CharacterTitles.Count} (postacie bez tytułu: {value.Characters.Count(x => !linked.Contains(x))}, postaci na tytuł: {perTitle.Min()}-{perTitle.Max()})\n\n"
-                + $"**Bieżący sezon bota:** `{current?.Key ?? "brak"}`\n"
-                + (tagged ? "" : $"**Znane tytuły:** {knownTitles}/{value.Titles.Count} (zmiana sezonu poniżej {Services.Cache.SeasonStore.SwitchOverlap:P0})\n")
-                + $"**Decyzja:** {decision}\n**Nowe tytuły:** {newTitles}\n**Nowe postacie:** {newCharacters}";
+                + $"**Bieżący sezon bota:** `{_shinden.Seasons.Current?.Key ?? "brak"}`\n"
+                + $"**Decyzja:** {decision}\n**Nowe tytuły:** {newTitles}\n**Nowe postacie:** {newCharacters}\n**Znikające postacie:** {goneCharacters}";
 
             await SafeReplyAsync("", embed: info.TrimToLength().ToEmbedMessage(EMType.Info).Build());
             await SendJsonAsync(value, $"{(key == null ? "current-season" : targetKey)}.json");
         }
 
-        [Command("season fetch", RunMode = RunMode.Async), Priority(2), RequireDev]
-        [Summary("pobiera wskazany sezon z shindena i dopisuje go do zapisanych, bez zmiany bieżącego sezonu")]
-        [Remarks("2026-summer")]
-        public async Task FetchSeasonAsync([Summary("klucz sezonu")]string key)
-        {
-            if (!Services.Cache.SeasonSnapshot.TryParseKey(key, out var year, out var season))
-            {
-                await SafeReplyAsync("", embed: $"Niepoprawny klucz sezonu `{key}`, np. `2026-summer`.".ToEmbedMessage(EMType.Error).Build());
-                return;
-            }
-
-            var before = _shinden.Seasons.Get(Services.Cache.SeasonSnapshot.KeyOf(year, season));
-            var (filled, error) = await _shinden.FillSeasonAsync(year, season);
-            if (filled == null)
-            {
-                await SafeReplyAsync("", embed: $"Nie udało się pobrać sezonu: `{error}`.".ToEmbedMessage(EMType.Error).Build());
-                return;
-            }
-
-            var info = before == null
-                ? $"Zapisano nowy sezon `{filled.Key}`.\n**Tytuły:** {filled.Titles.Count}\n**Postacie:** {filled.Characters.Count}"
-                : $"Uzupełniono `{filled.Key}`.\n**Tytuły:** {before.Titles.Count} → {filled.Titles.Count}\n**Postacie:** {before.Characters.Count} → {filled.Characters.Count}";
-
-            await SafeReplyAsync("", embed: $"{info}\n**Bieżący sezon:** `{_shinden.Seasons.Current?.Key ?? "brak"}`".ToEmbedMessage(EMType.Success).Build());
-        }
-
-        [Command("season dump", RunMode = RunMode.Async), Priority(2), RequireDevOrTester]
-        [Summary("wysyła zapisany sezon jako plik (niepodanie - bieżący)")]
-        [Remarks("2026-autumn")]
-        public async Task DumpSeasonAsync([Summary("klucz sezonu")]string key = null)
-        {
-            var season = key == null ? _shinden.Seasons.Current : _shinden.Seasons.Get(NormalizeSeasonKey(key));
-            if (season == null)
-            {
-                await SafeReplyAsync("", embed: $"Nie znaleziono sezonu `{key ?? "bieżący"}`.".ToEmbedMessage(EMType.Error).Build());
-                return;
-            }
-
-            await SendJsonAsync(season, $"{season.Key}.json");
-        }
-
         [Command("season refresh", RunMode = RunMode.Async), Priority(2), RequireDev]
-        [Summary("pobiera i zapisuje bieżący sezon z shindena od razu, bez czekania na dobowe odświeżenie")]
-        [Remarks("")]
-        public async Task RefreshSeasonAsync()
+        [Summary("pobiera sezon z shindena od razu i podmienia kopię w pamięci (niepodanie - bieżący sezon)")]
+        [Remarks("2026-summer")]
+        public async Task RefreshSeasonAsync([Summary("klucz sezonu")]string key = null)
         {
-            var before = _shinden.Seasons.Current;
-            var titlesBefore = before?.Titles.Count ?? 0;
-            var charactersBefore = before?.Characters.Count ?? 0;
+            if (key != null)
+            {
+                if (!Services.Cache.SeasonSnapshot.TryParseKey(key, out var year, out var name))
+                {
+                    await SafeReplyAsync("", embed: $"Niepoprawny klucz sezonu `{key}`, np. `2026-summer`.".ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
 
+                var old = _shinden.Seasons.Peek(Services.Cache.SeasonSnapshot.KeyOf(year, name));
+                var result = await _shinden.GetSeasonAsync(key, force: true);
+                if (result.Error != null)
+                {
+                    await SafeReplyAsync("", embed: SeasonError(key, result).ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
+
+                await SafeReplyAsync("", embed: RefreshInfo(old, result.Season).ToEmbedMessage(EMType.Success).Build());
+                return;
+            }
+
+            var before = _shinden.Seasons.Current;
             var after = await _shinden.RefreshSeasonNowAsync();
             if (after == null || _shinden.Seasons.LastError != null)
             {
@@ -3304,17 +3282,38 @@ namespace Sanakan.Modules
                 return;
             }
 
-            var changed = before?.Key != after.Key;
-            var info = changed
-                ? $"Nowy sezon `{after.Key}` (poprzedni: `{before?.Key ?? "brak"}`).\n**Tytuły:** {after.Titles.Count}\n**Postacie:** {after.Characters.Count}"
-                : $"Odświeżono `{after.Key}`.\n**Tytuły:** {titlesBefore} → {after.Titles.Count}\n**Postacie:** {charactersBefore} → {after.Characters.Count}";
+            var info = before != null && before.Key != after.Key
+                ? $"Nowy bieżący sezon `{after.Key}` (poprzedni: `{before.Key}`).\n**Tytuły:** {after.Titles.Count}\n**Postacie:** {after.Characters.Count}"
+                : RefreshInfo(before, after);
 
             await SafeReplyAsync("", embed: info.ToEmbedMessage(EMType.Success).Build());
         }
 
-        private static string NormalizeSeasonKey(string key)
-            => Services.Cache.SeasonSnapshot.TryParseKey(key, out var year, out var season)
-                ? Services.Cache.SeasonSnapshot.KeyOf(year, season) : key.Trim().ToLowerInvariant();
+        [Command("season dump", RunMode = RunMode.Async), Priority(2), RequireDevOrTester]
+        [Summary("wysyła sezon jako plik, w razie potrzeby pobierając go z shindena (niepodanie - bieżący)")]
+        [Remarks("2026-autumn")]
+        public async Task DumpSeasonAsync([Summary("klucz sezonu")]string key = null)
+        {
+            var result = key == null
+                ? new Services.Cache.SeasonResult(await _shinden.GetCurrentSeasonAsync(), _shinden.Seasons.LastError)
+                : await _shinden.GetSeasonAsync(key);
+
+            if (result.Season == null)
+            {
+                await SafeReplyAsync("", embed: SeasonError(key ?? "bieżący", result).ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            await SendJsonAsync(result.Season, $"{result.Season.Key}.json");
+        }
+
+        private static string SeasonError(string key, Services.Cache.SeasonResult result)
+            => result.NotFound ? $"Shinden nie ma sezonu `{key}`." : $"Nie udało się pobrać sezonu `{key}`: `{result.Error ?? "brak danych"}`.";
+
+        private static string RefreshInfo(Services.Cache.SeasonSnapshot before, Services.Cache.SeasonSnapshot after)
+            => before == null
+                ? $"Pobrano `{after.Key}`.\n**Tytuły:** {after.Titles.Count}\n**Postacie:** {after.Characters.Count}"
+                : $"Podmieniono `{after.Key}`.\n**Tytuły:** {before.Titles.Count} → {after.Titles.Count}\n**Postacie:** {before.Characters.Count} → {after.Characters.Count}";
 
         private async Task SendJsonAsync(object value, string name)
         {

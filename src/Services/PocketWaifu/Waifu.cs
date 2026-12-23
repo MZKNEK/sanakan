@@ -2027,14 +2027,44 @@ namespace Sanakan.Services.PocketWaifu
 
         private const int SeasonCharacterAttempts = 3;
 
-        // a pack whose season file is gone falls back to the current season instead of never opening
+        // a pack of a season Shinden does not have falls back to the current season instead of never opening,
+        // while Shinden does not answer the pack stays unopened
         private async Task<List<ulong>> GetCharactersFromSeasonAsync(string key = null)
         {
-            var season = _shinden.GetSeason(key);
-            if (season == null || season.Characters.Count == 0)
-                season = await _shinden.GetCurrentSeasonAsync();
+            if (key != null)
+            {
+                var result = await _shinden.GetSeasonAsync(key);
+                if (result.Season != null && result.Season.Characters.Count > 0)
+                    return result.Season.Characters;
+                if (!result.NotFound)
+                    return null;
+            }
 
-            return season?.Characters;
+            return (await _shinden.GetCurrentSeasonAsync())?.Characters;
+        }
+
+        // the daily anime pool already has everything a card needs, Shinden is asked only for characters missing from it
+        private async Task<ICharacterInfoTitle> GetSeasonCharacterAsync(ulong id)
+        {
+            var pooled = await _shinden.FindInPoolAsync(CharacterPoolType.Anime, id);
+            if (pooled != null) return pooled;
+
+            return WithTitle(await _shinden.GetCharacterInfoAsync(id));
+        }
+
+        // same name, title and picture as a card made straight from the character info
+        private static ICharacterInfoTitle WithTitle(ICharacterInfo info)
+        {
+            return info == null ? null : new PoolCharacter
+            {
+                Id = info.Id,
+                Name = info.ToString(),
+                FirstName = info.FirstName,
+                LastName = info.LastName,
+                TitleName = info.Relations?.OrderBy(x => x.Id)?.FirstOrDefault()?.Title ?? "????",
+                HasImage = info.HasImage,
+                PictureUrl = info.PictureUrl,
+            };
         }
 
         public async Task<List<Card>> OpenBoosterPackAsync(IUser user, BoosterPack pack, CharacterPoolType poolType)
@@ -2044,21 +2074,21 @@ namespace Sanakan.Services.PocketWaifu
 
             for (int i = 0; i < pack.CardCnt; i++)
             {
-                ICharacterInfo chara = null;
+                ICharacterInfoTitle chara = null;
                 if (pack.Characters.Count > 0)
                 {
                     var id = pack.Characters.First();
                     if (pack.Characters.Count > 1)
                         id = Fun.GetOneRandomFrom(pack.Characters);
 
-                    chara = await _shinden.GetCharacterInfoAsync(id);
+                    chara = WithTitle(await _shinden.GetCharacterInfoAsync(id));
                 }
                 else if (!string.IsNullOrEmpty(pack.Season))
                 {
-                    // season lists only grow, so some characters may be gone from Shinden by now
+                    // a character listed in the season may be gone from Shinden, another one is drawn then
                     var charsInSeason = await GetCharactersFromSeasonAsync(pack.Season);
                     for (int attempt = 0; chara == null && attempt < SeasonCharacterAttempts && !charsInSeason.IsNullOrEmpty(); attempt++)
-                        chara = await _shinden.GetCharacterInfoAsync(Fun.GetOneRandomFrom(charsInSeason));
+                        chara = await GetSeasonCharacterAsync(Fun.GetOneRandomFrom(charsInSeason));
                 }
                 else if (pack.Title != 0)
                 {
@@ -2068,38 +2098,19 @@ namespace Sanakan.Services.PocketWaifu
                         var id = Fun.GetOneRandomFrom(charsInTitle).CharacterId;
                         if (id.HasValue)
                         {
-                            chara = await _shinden.GetCharacterInfoAsync(id.Value);
+                            chara = WithTitle(await _shinden.GetCharacterInfoAsync(id.Value));
                         }
                     }
                     else if (pack.CardSourceFromPack == CardSource.Lottery)
                     {
                         var charsInSeason = await GetCharactersFromSeasonAsync();
                         if (!charsInSeason.IsNullOrEmpty())
-                        {
-                            var charId = Fun.GetOneRandomFrom(charsInSeason);
-                            chara = await _shinden.GetCharacterInfoAsync(charId);
-                        }
+                            chara = await GetSeasonCharacterAsync(Fun.GetOneRandomFrom(charsInSeason));
                     }
                 }
                 else
                 {
-                    var chart = await GetRandomCharacterAsync(poolType);
-                    if (chart.CharInfo == null)
-                    {
-                        if (++errorCnt > 2)
-                            break;
-                        continue;
-                    }
-
-                    var newCard = GenerateNewCard(user, chart.CharInfo, pack.GetExcludedRarities());
-                    if (pack.MinRarity != Rarity.E && i == pack.CardCnt - 1)
-                        newCard = GenerateNewCard(user, chart.CharInfo, pack.MinRarity);
-
-                    newCard.IsTradable = pack.IsCardFromPackTradable;
-                    newCard.Source = pack.CardSourceFromPack;
-
-                    cardsFromPack.Add(newCard);
-                    continue;
+                    chara = (await GetRandomCharacterAsync(poolType)).CharInfo;
                 }
 
                 if (chara != null)

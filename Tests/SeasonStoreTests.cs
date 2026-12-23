@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -17,20 +16,12 @@ using Xunit;
 
 namespace Artifacts
 {
-    public class SeasonStoreTests : IDisposable
+    public class SeasonStoreTests
     {
         private static readonly TimeSpan Day = TimeSpan.FromDays(1);
         private static readonly TimeSpan Retry = TimeSpan.FromMinutes(5);
         private static readonly DateTime Autumn = new DateTime(2026, 11, 7, 12, 0, 0);
         private static readonly DateTime Winter = new DateTime(2027, 1, 3, 12, 0, 0);
-
-        private readonly string _dir = Path.Combine(Path.GetTempPath(), "sanakan-seasons-" + Guid.NewGuid().ToString("N"));
-
-        public void Dispose()
-        {
-            if (Directory.Exists(_dir))
-                Directory.Delete(_dir, true);
-        }
 
         private static List<ulong> Ids(params ulong[] ids) => ids.ToList();
 
@@ -51,16 +42,7 @@ namespace Artifacts
             throw new Exception("NotFound");
         };
 
-        // same steps as the store, with the current season being the only one known
-        private static SeasonSnapshot Apply(SeasonSnapshot current, CurrentSeason value, DateTime now)
-        {
-            var (year, season) = SeasonStore.Target(current, value, now);
-            var existing = current?.Key == SeasonSnapshot.KeyOf(year, season) ? current : null;
-            return SeasonStore.Merge(existing, year, season, value, now);
-        }
-
-        private static SeasonSnapshot Apply(SeasonSnapshot current, List<ulong> titles, List<ulong> characters, DateTime now)
-            => Apply(current, Data(titles, characters), now);
+        private static SeasonStore NewStore() => new SeasonStore(Day, Retry);
 
         [Theory]
         [InlineData(1, AnimeSeason.Winter)]
@@ -104,68 +86,6 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task Fill_AddsTaggedSeasonWithoutChangingCurrent()
-        {
-            var store = new SeasonStore(Day, Retry, _dir);
-            await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
-
-            var (filled, error) = await store.FillAsync(Returns(Data(Ids(5), Ids(50), 2026, AnimeSeason.Summer)), Autumn.AddHours(1));
-
-            Assert.Null(error);
-            Assert.Equal("2026-summer", filled.Key);
-            Assert.Equal("2026-autumn", store.Current.Key);
-            Assert.Equal(Ids(50), store.Get("2026-summer").Characters);
-
-            var restored = new SeasonStore(Day, Retry, _dir);
-            Assert.Equal("2026-autumn", restored.Current.Key);
-            Assert.Equal(Ids(50), restored.Get("2026-summer").Characters);
-        }
-
-        [Fact]
-        public async Task Fill_CurrentSeason_UpdatesCurrent()
-        {
-            var store = new SeasonStore(Day, Retry);
-            await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
-
-            await store.FillAsync(Returns(Data(Ids(2), Ids(11), 2026, AnimeSeason.Autumn)), Autumn.AddHours(1));
-
-            Assert.Equal(Ids(10, 11), store.Current.Characters);
-        }
-
-        [Fact]
-        public async Task Fill_WithoutTagOrData_IsRejected()
-        {
-            var store = new SeasonStore(Day, Retry);
-
-            Assert.Equal("Response without season", (await store.FillAsync(Returns(Ids(1), Ids(10)), Autumn)).Error);
-            Assert.Equal("Empty response", (await store.FillAsync(Returns(Data(Ids(), Ids(), 2026, AnimeSeason.Summer)), Autumn)).Error);
-            Assert.Equal("NotFound", (await store.FillAsync(Throws(), Autumn)).Error);
-            Assert.Empty(store.All());
-        }
-
-        [Fact]
-        public async Task Restart_WithoutPointerFile_UsesLastWrittenSeason()
-        {
-            var store = new SeasonStore(Day, Retry, _dir);
-            await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
-            await store.GetCurrentAsync(Returns(Ids(7), Ids(20)), Winter);
-            File.Delete(Path.Combine(_dir, "current.txt"));
-
-            Assert.Equal("2027-winter", new SeasonStore(Day, Retry, _dir).Current.Key);
-        }
-
-        // season files store the season as a number
-        [Fact]
-        public void AnimeSeason_ValuesArePinned()
-        {
-            Assert.Equal(0, (int)AnimeSeason.Winter);
-            Assert.Equal(1, (int)AnimeSeason.Spring);
-            Assert.Equal(2, (int)AnimeSeason.Summer);
-            Assert.Equal(3, (int)AnimeSeason.Autumn);
-            Assert.Equal(4, Enum.GetValues(typeof(AnimeSeason)).Length);
-        }
-
-        [Fact]
         public void Season_HasStableKeyAndPolishName()
         {
             var season = new SeasonSnapshot { Year = 2026, Season = AnimeSeason.Autumn };
@@ -175,9 +95,9 @@ namespace Artifacts
         }
 
         [Fact]
-        public void Apply_WithoutCurrent_StartsSeasonFromCalendar()
+        public async Task Current_Untagged_IsNamedByCalendarWithoutDuplicates()
         {
-            var season = Apply(null, Ids(1, 2, 2), Ids(10, 10, 11), Autumn);
+            var season = await NewStore().GetCurrentAsync(Returns(Ids(1, 2, 2), Ids(10, 10, 11)), Autumn);
 
             Assert.Equal("2026-autumn", season.Key);
             Assert.Equal(Ids(1, 2), season.Titles);
@@ -186,101 +106,17 @@ namespace Artifacts
         }
 
         [Fact]
-        public void Apply_MostlyKnownTitles_AddsNewAndKeepsMissing()
+        public async Task Current_TaggedByShinden_WinsOverCalendar()
         {
-            var current = Apply(null, Ids(1, 2), Ids(10, 11), Autumn);
-
-            var season = Apply(current, Ids(1, 2, 3), Ids(11, 12), Autumn.AddDays(1));
-
-            Assert.Equal("2026-autumn", season.Key);
-            Assert.Equal(Ids(1, 2, 3), season.Titles);
-            Assert.Equal(Ids(10, 11, 12), season.Characters);
-            Assert.Equal(Ids(10, 11), current.Characters);
-        }
-
-        [Fact]
-        public void Apply_ExactlyHalfTitlesKnown_KeepsSeason()
-        {
-            var current = Apply(null, Ids(1, 2), Ids(10), Autumn);
-
-            Assert.Equal("2026-autumn", Apply(current, Ids(1, 2, 3, 4), Ids(20), Autumn.AddDays(1)).Key);
-        }
-
-        [Fact]
-        public void Apply_ShindenSwitchesBeforeCalendar_StartsNextSeason()
-        {
-            var current = Apply(null, Ids(1, 2, 3, 4), Ids(10), Autumn);
-
-            var season = Apply(current, Ids(4, 7, 8, 9), Ids(10, 20), new DateTime(2026, 12, 28));
+            var season = await NewStore().GetCurrentAsync(Returns(Data(Ids(1), Ids(10), 2027, AnimeSeason.Winter)), new DateTime(2026, 12, 28));
 
             Assert.Equal("2027-winter", season.Key);
-            Assert.Equal(Ids(4, 7, 8, 9), season.Titles);
-            Assert.Equal(Ids(10, 20), season.Characters);
         }
 
         [Fact]
-        public void Apply_ShindenStillOnOldSeasonAfterCalendar_KeepsFillingOldSeason()
+        public async Task Current_FetchesOncePerDayAndReplacesTheList()
         {
-            var current = Apply(null, Ids(1, 2, 3, 4), Ids(10), Autumn);
-
-            var season = Apply(current, Ids(1, 2, 3, 9), Ids(11), Winter);
-
-            Assert.Equal("2026-autumn", season.Key);
-            Assert.Equal(Ids(10, 11), season.Characters);
-        }
-
-        [Fact]
-        public void Apply_NewTitlesAfterCalendar_StartsCalendarSeason()
-        {
-            var current = Apply(null, Ids(1, 2, 3, 4), Ids(10), Autumn);
-
-            Assert.Equal("2027-winter", Apply(current, Ids(7, 8, 9), Ids(20), Winter).Key);
-        }
-
-        [Fact]
-        public void Apply_NewTitlesAfterLongBreak_JumpsToCalendarSeason()
-        {
-            var current = Apply(null, Ids(1, 2), Ids(10), Autumn);
-
-            Assert.Equal("2027-summer", Apply(current, Ids(7, 8), Ids(20), new DateTime(2027, 8, 1)).Key);
-        }
-
-        [Fact]
-        public void Apply_WithoutTitles_KeepsSeason()
-        {
-            var current = Apply(null, Ids(1), Ids(10), Autumn);
-
-            Assert.Equal("2026-autumn", Apply(current, Ids(), Ids(20), Winter).Key);
-        }
-
-        [Fact]
-        public void Apply_SeasonReportedByShinden_WinsOverTitlesAndCalendar()
-        {
-            var current = Apply(null, Ids(1, 2), Ids(10), Autumn);
-
-            Assert.Equal("2026-autumn", Apply(current, Data(Ids(7, 8), Ids(20), 2026, AnimeSeason.Autumn), Winter).Key);
-            Assert.Equal("2027-spring", Apply(current, Data(Ids(1, 2), Ids(20), 2027, AnimeSeason.Spring), Autumn).Key);
-        }
-
-        [Fact]
-        public async Task Store_SeasonReportedByShinden_FillsExistingSeasonAndBecomesCurrent()
-        {
-            var store = new SeasonStore(Day, Retry, _dir);
-            await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
-            await store.GetCurrentAsync(Returns(Ids(7), Ids(20)), Winter);
-
-            var current = await store.GetCurrentAsync(Returns(Data(Ids(2), Ids(11), 2026, AnimeSeason.Autumn)), Winter.Add(Day));
-
-            Assert.Equal("2026-autumn", current.Key);
-            Assert.Equal(Ids(10, 11), current.Characters);
-            Assert.Equal(Ids(20), store.Get("2027-winter").Characters);
-            Assert.Equal("2026-autumn", (await new SeasonStore(Day, Retry, _dir).GetCurrentAsync(Throws(), Winter.Add(Day))).Key);
-        }
-
-        [Fact]
-        public async Task Store_FetchesOncePerDay()
-        {
-            var store = new SeasonStore(Day, Retry);
+            var store = NewStore();
             int calls = 0;
 
             await store.GetCurrentAsync(Returns(Ids(1), Ids(10), () => calls++), Autumn);
@@ -290,113 +126,200 @@ namespace Artifacts
 
             season = await store.GetCurrentAsync(Returns(Ids(1), Ids(11), () => calls++), Autumn.Add(Day));
             Assert.Equal(2, calls);
-            Assert.Equal(Ids(10, 11), season.Characters);
+            Assert.Equal(Ids(11), season.Characters);
         }
 
         [Fact]
-        public async Task Store_Force_FetchesEvenWhenFresh()
+        public async Task Current_Force_FetchesEvenWhenFresh()
         {
-            var store = new SeasonStore(Day, Retry);
+            var store = NewStore();
             int calls = 0;
             await store.GetCurrentAsync(Returns(Ids(1), Ids(10), () => calls++), Autumn);
 
             var season = await store.GetCurrentAsync(Returns(Ids(1), Ids(11), () => calls++), Autumn.AddMinutes(1), force: true);
 
             Assert.Equal(2, calls);
-            Assert.Equal(Ids(10, 11), season.Characters);
+            Assert.Equal(Ids(11), season.Characters);
             Assert.Same(season, store.Current);
         }
 
         [Fact]
-        public async Task Store_All_ListsNewestSeasonFirst()
+        public async Task Current_FailedOrEmptyRefresh_KeepsSeasonAndWaits()
         {
-            var store = new SeasonStore(Day, Retry);
-            await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
-            await store.GetCurrentAsync(Returns(Ids(7), Ids(20)), Winter);
-
-            Assert.Equal(new[] { "2027-winter", "2026-autumn" }, store.All().Select(x => x.Key));
-            Assert.Null(store.FailedAt);
-        }
-
-        [Fact]
-        public async Task Store_FailedOrEmptyRefresh_KeepsSeasonAndWaits()
-        {
-            var store = new SeasonStore(Day, Retry);
+            var store = NewStore();
             int calls = 0;
             await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
 
             var later = Autumn.Add(Day);
             Assert.Equal(Ids(10), (await store.GetCurrentAsync(Throws(() => calls++), later)).Characters);
             Assert.Equal("NotFound", store.LastError);
+            Assert.Equal(later, store.FailedAt);
             Assert.Equal(Ids(10), (await store.GetCurrentAsync(Throws(() => calls++), later.AddMinutes(4))).Characters);
             Assert.Equal(1, calls);
 
             Assert.Equal(Ids(10), (await store.GetCurrentAsync(Returns(Ids(), Ids(), () => calls++), later.Add(Retry))).Characters);
             Assert.Equal(2, calls);
-            Assert.NotNull(store.LastError);
+            Assert.Equal(SeasonStore.Empty, store.LastError);
         }
 
         [Fact]
-        public async Task Store_WithoutDataAndConnection_ReturnsNull()
+        public async Task Current_WithoutDataAndConnection_ReturnsNull()
         {
-            var store = new SeasonStore(Day, Retry);
+            var store = NewStore();
 
             Assert.Null(await store.GetCurrentAsync(Throws(), Autumn));
-            Assert.Null(store.Get("2026-autumn"));
-            Assert.Null(store.Get(null));
+            Assert.Null(store.Current);
+            Assert.Null(store.Peek("2026-autumn"));
+            Assert.Null(store.Peek(null));
         }
 
         [Fact]
-        public async Task Store_KeepsEverySeasonAfterRestart()
+        public async Task Current_IsAlsoServedByKeyWithoutAnotherFetch()
         {
-            var store = new SeasonStore(Day, Retry, _dir);
-            await store.GetCurrentAsync(Returns(Ids(1, 2), Ids(10)), Autumn);
-            await store.GetCurrentAsync(Returns(Ids(7, 8), Ids(20)), Winter);
-
+            var store = NewStore();
+            await store.GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
             int calls = 0;
-            var restored = new SeasonStore(Day, Retry, _dir, new ListLogger());
-            var current = await restored.GetCurrentAsync(Returns(Ids(9), Ids(30), () => calls++), Winter.AddHours(1));
+
+            var result = await store.GetAsync(2026, AnimeSeason.Autumn, Returns(Ids(2), Ids(20), () => calls++), Autumn.AddHours(1));
 
             Assert.Equal(0, calls);
-            Assert.Equal("2027-winter", current.Key);
-            Assert.Equal(Ids(20), current.Characters);
-            Assert.Equal(Ids(10), restored.Get("2026-autumn").Characters);
+            Assert.Equal(Ids(10), result.Season.Characters);
         }
 
         [Fact]
-        public async Task Store_BrokenFile_IsSkipped()
+        public async Task Season_IsFetchedOnceAndKeptForADay()
         {
-            Directory.CreateDirectory(_dir);
-            File.WriteAllText(Path.Combine(_dir, "2026-summer.json"), "{ not json");
-            await new SeasonStore(Day, Retry, _dir).GetCurrentAsync(Returns(Ids(1), Ids(10)), Autumn);
+            var store = NewStore();
+            int calls = 0;
 
-            var logger = new ListLogger();
-            var restored = new SeasonStore(Day, Retry, _dir, logger);
+            var first = await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5), Ids(50), () => calls++), Autumn);
+            var again = await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5), Ids(51), () => calls++), Autumn.AddHours(23));
 
-            Assert.Equal(Ids(10), restored.Get("2026-autumn").Characters);
-            Assert.NotEmpty(logger.Messages);
+            Assert.Equal(1, calls);
+            Assert.Null(first.Error);
+            Assert.Equal("2026-summer", first.Season.Key);
+            Assert.Same(first.Season, again.Season);
+            Assert.Null(store.Current);
+        }
+
+        [Fact]
+        public async Task Season_AfterADay_IsReplacedNotMerged()
+        {
+            var store = NewStore();
+            await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5, 6), Ids(50, 60)), Autumn);
+
+            var result = await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5), Ids(50, 70)), Autumn.Add(Day));
+
+            Assert.Equal(Ids(5), result.Season.Titles);
+            Assert.Equal(Ids(50, 70), result.Season.Characters);
+        }
+
+        [Fact]
+        public async Task Season_Force_ReplacesFreshCopy()
+        {
+            var store = NewStore();
+            await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5), Ids(50)), Autumn);
+
+            var result = await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5), Ids(51)), Autumn.AddMinutes(1), force: true);
+
+            Assert.Equal(Ids(51), result.Season.Characters);
+            Assert.Equal(Ids(51), store.Peek("2026-summer").Characters);
+        }
+
+        [Fact]
+        public async Task Season_FailedRefresh_KeepsOlderCopyAndTellsWhy()
+        {
+            var store = NewStore();
+            await store.GetAsync(2026, AnimeSeason.Summer, Returns(Ids(5), Ids(50)), Autumn);
+
+            var forced = await store.GetAsync(2026, AnimeSeason.Summer, Throws(), Autumn.AddMinutes(1), force: true);
+            Assert.Equal(Ids(50), forced.Season.Characters);
+            Assert.Equal("NotFound", forced.Error);
+            Assert.False(forced.NotFound);
+
+            var stale = await store.GetAsync(2026, AnimeSeason.Summer, Throws(), Autumn.Add(Day));
+            Assert.Equal(Ids(50), stale.Season.Characters);
+            Assert.Equal("NotFound", stale.Error);
+        }
+
+        [Fact]
+        public async Task Season_ShindenDoesNotHave_IsNotFoundAndNotAskedAgainRightAway()
+        {
+            var store = NewStore();
+            int calls = 0;
+
+            var result = await store.GetAsync(2019, AnimeSeason.Winter, Returns(Ids(), Ids(), () => calls++), Autumn);
+            Assert.True(result.NotFound);
+            Assert.Null(result.Season);
+
+            Assert.True((await store.GetAsync(2019, AnimeSeason.Winter, Returns(Ids(), Ids(), () => calls++), Autumn.AddMinutes(4))).NotFound);
+            Assert.Equal(1, calls);
+
+            await store.GetAsync(2019, AnimeSeason.Winter, Returns(Ids(), Ids(), () => calls++), Autumn.Add(Retry));
+            Assert.Equal(2, calls);
+            Assert.Empty(store.All());
+        }
+
+        [Fact]
+        public async Task Season_ShindenDown_IsNotMistakenForMissingSeason()
+        {
+            var store = NewStore();
+
+            var result = await store.GetAsync(2026, AnimeSeason.Summer, Throws(), Autumn);
+            var waiting = await store.GetAsync(2026, AnimeSeason.Summer, Throws(), Autumn.AddMinutes(1));
+
+            Assert.Null(result.Season);
+            Assert.False(result.NotFound);
+            Assert.Equal("NotFound", waiting.Error);
+            Assert.False(waiting.NotFound);
+        }
+
+        [Fact]
+        public async Task All_ListsNewestSeasonFirst()
+        {
+            var store = NewStore();
+            await store.GetCurrentAsync(Returns(Ids(7), Ids(20)), Winter);
+            await store.GetAsync(2026, AnimeSeason.Autumn, Returns(Ids(1), Ids(10)), Winter);
+
+            Assert.Equal(new[] { "2027-winter", "2026-autumn" }, store.All().Select(x => x.Key));
+            Assert.Equal("2027-winter", store.Current.Key);
+            Assert.Null(store.FailedAt);
         }
     }
 
-    public class SeasonPackTests : IDisposable
+    public class SeasonPackTests
     {
         private class ShindenStub : HttpMessageHandler
         {
-            public List<string> Paths { get; } = new List<string>();
+            public List<Uri> Requests { get; } = new List<Uri>();
             public string Season { get; set; } = @"{ ""titles"": [ 100 ], ""characters"": [ ""15"" ] }";
+            public Dictionary<string, string> Seasons { get; } = new Dictionary<string, string>();
+            public string AnimePool { get; set; }
             public int MissingCharacters { get; set; }
+            public bool Down { get; set; }
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 var path = request.RequestUri.AbsolutePath;
-                lock (Paths) Paths.Add(path);
+                lock (Requests) Requests.Add(request.RequestUri);
 
-                string json = path == "/compat/php-api/anime/current-season" ? Season : null;
-                if (path.StartsWith("/compat/php-api/character/") && MissingCharacters-- <= 0)
+                string json = null;
+                if (path == "/compat/php-api/anime/current-season")
+                {
+                    var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
+                    var key = query["year"] == null ? null : $"{query["year"]}-{query["season"]}";
+                    json = key != null && Seasons.TryGetValue(key, out var season) ? season : Season;
+                }
+                if (path == "/compat/php-api/character/flat-list-anime")
+                    json = AnimePool;
+                if (path.StartsWith("/compat/php-api/character/") && !path.Contains("flat-list") && MissingCharacters-- <= 0)
                 {
                     var id = path.Split('/').Last();
                     json = $@"{{ ""character_id"": ""{id}"", ""first_name"": ""Postać"", ""last_name"": ""{id}"", ""picture_artifact_id"": null }}";
                 }
+
+                if (Down)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
 
                 return Task.FromResult(json == null
                     ? new HttpResponseMessage(HttpStatusCode.NotFound)
@@ -404,7 +327,6 @@ namespace Artifacts
             }
         }
 
-        private readonly string _dir = Path.Combine(Path.GetTempPath(), "sanakan-season-packs-" + Guid.NewGuid().ToString("N"));
         private readonly ShindenStub _stub = new ShindenStub();
         private readonly FixedTime _time = new FixedTime { Value = new DateTime(2026, 11, 7, 12, 0, 0) };
         private readonly Sanakan.Services.Shinden _shinden;
@@ -415,14 +337,8 @@ namespace Artifacts
             var client = Sanakan.ShindenCompat.ShindenClient.Create(new ConfigShinden { Token = "token", UserAgent = "tests", Marmolade = "marmolade" },
                 null, _stub, TimeSpan.FromSeconds(5));
             var logger = new ListLogger();
-            _shinden = new Sanakan.Services.Shinden(client, null, null, logger, _time, _dir);
+            _shinden = new Sanakan.Services.Shinden(client, null, null, logger, _time);
             _waifu = new Waifu(null, client, null, logger, null, null, null, _time, _shinden, null, new FakeConfig());
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(_dir))
-                Directory.Delete(_dir, true);
         }
 
         private static BoosterPack SeasonPack(string season, int cards = 2) => new BoosterPack
@@ -433,7 +349,9 @@ namespace Artifacts
             MinRarity = Rarity.E,
         };
 
-        private int SeasonRequests => _stub.Paths.Count(x => x.EndsWith("current-season"));
+        private int SeasonRequests => _stub.Requests.Count(x => x.AbsolutePath.EndsWith("current-season"));
+
+        private int CharacterRequests => _stub.Requests.Count(x => x.AbsolutePath.StartsWith("/compat/php-api/character/") && !x.AbsolutePath.Contains("flat-list"));
 
         [Fact]
         public async Task SeasonPack_DrawsOnlyFromCharactersOfItsSeason()
@@ -450,28 +368,69 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task OldSeasonPack_UsesSavedSeasonAndNotTheCurrentOne()
+        public async Task SeasonPack_CharactersInAnimePool_AreNotAskedForOneByOne()
         {
-            await CacheFile.WriteAsync(Path.Combine(_dir, "seasons", "2026-summer.json"),
-                new SeasonSnapshot { Year = 2026, Season = AnimeSeason.Summer, UpdatedAt = _time.Value.AddMonths(-3), Titles = new List<ulong> { 50 }, Characters = new List<ulong> { 77 } });
+            _stub.Season = @"{ ""titles"": [ 100 ], ""characters"": [ ""15"", ""16"" ] }";
+            _stub.AnimePool = @"[ { ""c"": 15, ""p"": 1234, ""f"": ""Lelouch"", ""l"": ""Lamperouge"", ""t"": ""Code Geass"", ""n"": 1 },
+                { ""c"": 16, ""p"": 0, ""f"": ""C.C."", ""l"": """", ""t"": ""Code Geass"", ""n"": 2 } ]";
+            var season = await _shinden.GetCurrentSeasonAsync();
+
+            var cards = await _waifu.OpenBoosterPackAsync(null, SeasonPack(season.Key, 6), CharacterPoolType.Anime);
+
+            Assert.Equal(6, cards.Count);
+            Assert.Equal(0, CharacterRequests);
+            Assert.All(cards, x => Assert.Equal("Code Geass", x.Title));
+            Assert.All(cards.Where(x => x.Character == 15), x => Assert.Equal("Lelouch Lamperouge", x.Name));
+            Assert.All(cards.Where(x => x.Character == 15), x => Assert.False(string.IsNullOrEmpty(x.Image)));
+        }
+
+        [Fact]
+        public async Task SeasonPack_CharacterMissingFromPool_IsAskedForOnShinden()
+        {
+            _stub.Season = @"{ ""titles"": [ 100 ], ""characters"": [ ""17"" ] }";
+            _stub.AnimePool = @"[ { ""c"": 15, ""p"": 1234, ""f"": ""Lelouch"", ""l"": ""Lamperouge"", ""t"": ""Code Geass"", ""n"": 1 } ]";
+            var season = await _shinden.GetCurrentSeasonAsync();
+
+            var cards = await _waifu.OpenBoosterPackAsync(null, SeasonPack(season.Key, 1), CharacterPoolType.Anime);
+
+            Assert.Equal(17ul, Assert.Single(cards).Character);
+            Assert.Equal(1, CharacterRequests);
+        }
+
+        [Fact]
+        public async Task OldSeasonPack_DrawsFromThatSeasonAndNotTheCurrentOne()
+        {
+            _stub.Seasons["2026-summer"] = @"{ ""titles"": [ 50 ], ""characters"": [ ""77"" ] }";
             await _shinden.GetCurrentSeasonAsync();
 
             var cards = await _waifu.OpenBoosterPackAsync(null, SeasonPack("2026-summer"), CharacterPoolType.Anime);
 
             Assert.Equal(2, cards.Count);
             Assert.All(cards, x => Assert.Equal(77ul, x.Character));
+            Assert.Contains(_stub.Requests, x => x.Query.Contains("year=2026") && x.Query.Contains("season=summer"));
         }
 
         [Fact]
-        public async Task SeasonPack_WithLostSeasonFile_FallsBackToCurrentSeason()
+        public async Task SeasonPack_OfSeasonShindenDoesNotHave_FallsBackToCurrentSeason()
         {
+            _stub.Seasons["2020-spring"] = @"{ ""titles"": [], ""characters"": [] }";
+
             var cards = await _waifu.OpenBoosterPackAsync(null, SeasonPack("2020-spring"), CharacterPoolType.Anime);
 
             Assert.Equal(2, cards.Count);
             Assert.All(cards, x => Assert.Equal(15ul, x.Character));
         }
 
-        private int CharacterRequests => _stub.Paths.Count(x => x.StartsWith("/compat/php-api/character/"));
+        [Fact]
+        public async Task SeasonPack_WhileShindenIsDown_StaysUnopenedInsteadOfUsingAnotherSeason()
+        {
+            await _shinden.GetCurrentSeasonAsync();
+            _stub.Down = true;
+
+            var cards = await _waifu.OpenBoosterPackAsync(null, SeasonPack("2026-summer"), CharacterPoolType.Anime);
+
+            Assert.Empty(cards);
+        }
 
         [Fact]
         public async Task SeasonPack_MissingCharacter_IsReplacedByAnotherDraw()
@@ -499,28 +458,47 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task FillSeason_UntaggedResponse_IsSavedAsRequestedSeason()
+        public async Task Season_UntaggedResponse_IsKeptAsRequestedSeason()
         {
             _stub.Season = @"{ ""titles"": [ 300 ], ""characters"": [ ""30"" ] }";
 
-            var (season, error) = await _shinden.FillSeasonAsync(2026, AnimeSeason.Summer);
+            var result = await _shinden.GetSeasonAsync("2026-summer");
 
-            Assert.Null(error);
-            Assert.Equal("2026-summer", season.Key);
+            Assert.Null(result.Error);
+            Assert.Equal("2026-summer", result.Season.Key);
             Assert.Null(_shinden.Seasons.Current);
-            Assert.Contains(_stub.Paths, x => x.EndsWith("current-season"));
         }
 
         [Fact]
-        public async Task FillSeason_OtherSeasonReturned_IsRejected()
+        public async Task Season_OtherSeasonReturned_IsRejected()
         {
             _stub.Season = @"{ ""season"": { ""year"": 2026, ""season"": ""spring"" }, ""titles"": [ 300 ], ""characters"": [ ""30"" ] }";
 
-            var (season, error) = await _shinden.FillSeasonAsync(2026, AnimeSeason.Summer);
+            var result = await _shinden.GetSeasonAsync("2026-summer");
 
-            Assert.Null(season);
-            Assert.Contains("2026-spring", error);
+            Assert.Null(result.Season);
+            Assert.False(result.NotFound);
+            Assert.Contains("2026-spring", result.Error);
             Assert.Empty(_shinden.Seasons.All());
+        }
+
+        [Fact]
+        public async Task Season_InvalidKey_IsNotFoundWithoutAskingShinden()
+        {
+            Assert.True((await _shinden.GetSeasonAsync("2026-monsoon")).NotFound);
+            Assert.Empty(_stub.Requests);
+        }
+
+        [Fact]
+        public async Task Season_Force_AsksShindenAgain()
+        {
+            _stub.Seasons["2026-summer"] = @"{ ""titles"": [ 50 ], ""characters"": [ ""77"" ] }";
+            await _shinden.GetSeasonAsync("2026-summer");
+            _stub.Seasons["2026-summer"] = @"{ ""titles"": [ 50 ], ""characters"": [ ""78"" ] }";
+
+            Assert.Equal(new ulong[] { 77 }, (await _shinden.GetSeasonAsync("2026-summer")).Season.Characters);
+            Assert.Equal(new ulong[] { 78 }, (await _shinden.GetSeasonAsync("2026-summer", force: true)).Season.Characters);
+            Assert.Equal(2, SeasonRequests);
         }
 
         [Fact]

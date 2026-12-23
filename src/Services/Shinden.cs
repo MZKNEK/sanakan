@@ -77,7 +77,7 @@ namespace Sanakan.Services
             _animePool = new CachedValue<List<PoolCharacter>>(PoolMaxAge, RetryAfter, PathOf("pool-anime.json"), logger);
             _mangaPool = new CachedValue<List<PoolCharacter>>(PoolMaxAge, RetryAfter, PathOf("pool-manga.json"), logger);
             _allPool = new CachedValue<List<PoolCharacter>>(PoolMaxAge, RetryAfter, PathOf("pool-all.json"), logger);
-            _seasons = new SeasonStore(PoolMaxAge, RetryAfter, PathOf("seasons"), logger);
+            _seasons = new SeasonStore(PoolMaxAge, RetryAfter);
         }
 
         // the store refreshes at most once per PoolMaxAge, the timer only makes sure that happens even without players
@@ -242,36 +242,41 @@ namespace Sanakan.Services
             return characters?.FirstOrDefault(x => x.Id == id);
         }
 
+        public async Task<int?> CountInPoolAsync(CharacterPoolType type, IEnumerable<ulong> ids)
+        {
+            var characters = await GetPoolCharactersAsync(type);
+            if (characters == null) return null;
+
+            var known = new HashSet<ulong>(characters.Select(x => x.Id));
+            return ids.Count(known.Contains);
+        }
+
         public Task<SeasonSnapshot> GetCurrentSeasonAsync()
             => _seasons.GetCurrentAsync(FetchSeasonAsync, _time.Now());
-
-        public SeasonSnapshot GetSeason(string key) => _seasons.Get(key);
 
         public SeasonStore Seasons => _seasons;
 
         public Task<SeasonSnapshot> RefreshSeasonNowAsync()
             => _seasons.GetCurrentAsync(FetchSeasonAsync, _time.Now(), force: true);
 
-        public Task<(SeasonSnapshot Season, string Error)> FillSeasonAsync(int year, AnimeSeason season)
+        // force drops the copy kept in memory and asks Shinden again
+        public async Task<SeasonResult> GetSeasonAsync(string key, bool force = false)
         {
-            return _seasons.FillAsync(async () =>
+            if (!SeasonSnapshot.TryParseKey(key, out var year, out var season))
+                return new SeasonResult(null, SeasonStore.Empty);
+
+            return await _seasons.GetAsync(year, season, async () =>
             {
                 var res = await _shClient.Ex.GetSeasonAsync(year, season);
                 if (!res.IsSuccessStatusCode())
                     throw new Exception(res.Code.ToString());
 
                 var value = res.Body;
-                if (!value.Year.HasValue || !value.Season.HasValue)
-                {
-                    value.Year = year;
-                    value.Season = season;
-                }
-                else if (value.Year != year || value.Season != season)
-                {
+                if (value.Year.HasValue && value.Season.HasValue && (value.Year != year || value.Season != season))
                     throw new Exception($"Shinden returned {SeasonSnapshot.KeyOf(value.Year.Value, value.Season.Value)}");
-                }
+
                 return value;
-            }, _time.Now());
+            }, _time.Now(), force);
         }
 
         private async Task<ShindenCompat.Models.Entities.CurrentSeason> FetchSeasonAsync()

@@ -22,6 +22,10 @@ public static class ApiCatalog
         public Random Random { get; init; }
     }
 
+    private static readonly Func<Context, string> SeasonPack = c => c.Random.Next(2) == 0
+        ? "[{\"name\":\"Symulacja\",\"count\":2,\"pool\":{\"type\":\"Season\"}}]"
+        : "[{\"name\":\"Symulacja\",\"count\":2,\"pool\":{\"type\":\"Season\",\"season\":\"2026-summer\"}}]";
+
     private static readonly Func<Context, string> Pack = _ => "[{\"name\":\"Symulacja\",\"count\":1,\"rarityExcluded\":[1],\"pool\":{\"type\":\"Random\"}}]";
 
     // the sorts players use most (picture, power, id, character, fatigue, curse) and a few others, sometimes with a
@@ -90,6 +94,9 @@ public static class ApiCatalog
         // the site opens the packs it grants in the background and picks the result up under the key
         ["api:open-packs-shinden"] = new("POST /api/waifu/shinden/{n}/boosterpack/open", HttpMethod.Post, Auth.Site,
             c => $"api/Waifu/shinden/{c.Shinden}/boosterpack/open", Pack, NeedsShinden: true, Idempotent: true),
+        // only for --extra: packs drawn from the current season or one asked for by key
+        ["api:open-packs-season"] = new("extra open season packs", HttpMethod.Post, Auth.Site,
+            c => $"api/Waifu/shinden/{c.Shinden}/boosterpack/open", SeasonPack, NeedsShinden: true, Idempotent: true),
         ["api:tc-shinden"] = new("PUT /api/user/shinden/{n}/tc", HttpMethod.Put, Auth.Site,
             c => $"api/User/shinden/{c.Shinden}/tc", _ => "1", NeedsShinden: true, Idempotent: true),
         // only for --extra: a new route the traffic mix does not have yet

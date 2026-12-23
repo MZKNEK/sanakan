@@ -2026,13 +2026,21 @@ namespace Sanakan.Api.Controllers
                 var pool = boosterPacks[i].Pool;
                 if (pool?.Type != CardsPoolType.Season) continue;
 
-                var key = pool.Season?.Trim().ToLowerInvariant();
-                if (Services.Cache.SeasonSnapshot.TryParseKey(key, out var year, out var name))
-                    key = Services.Cache.SeasonSnapshot.KeyOf(year, name);
-                var current = string.IsNullOrEmpty(key);
-                var season = current ? await _shinden.GetCurrentSeasonAsync() : _shinden.GetSeason(key);
+                Services.Cache.SeasonSnapshot season;
+                if (string.IsNullOrWhiteSpace(pool.Season))
+                {
+                    season = await _shinden.GetCurrentSeasonAsync();
+                }
+                else
+                {
+                    var result = await _shinden.GetSeasonAsync(pool.Season);
+                    if (result.NotFound || result.Season?.Characters.Count == 0)
+                        return ("Season not found!".ToResponse(404), packs);
+                    season = result.Season;
+                }
+
                 if (season == null || season.Characters.Count == 0)
-                    return (current ? ApiResponses.ShindenUnavailable(Response) : "Season not found!".ToResponse(404), packs);
+                    return (ApiResponses.ShindenUnavailable(Response), packs);
 
                 packs[i].Season = season.Key;
             }

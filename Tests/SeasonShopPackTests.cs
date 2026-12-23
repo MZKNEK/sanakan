@@ -21,7 +21,7 @@ namespace Artifacts
         private const int ShopNumber = 14;
 
         private readonly string _path = Path.Combine(Path.GetTempPath(), $"sanakan-season-shop-{Guid.NewGuid():N}.db");
-        private readonly string _dir = Path.Combine(Path.GetTempPath(), "sanakan-season-shop-" + Guid.NewGuid().ToString("N"));
+        private readonly SeasonShindenStub _shinden = new SeasonShindenStub();
         private readonly FakeConfig _config = new FakeConfig();
         private readonly FixedTime _time = new FixedTime { Value = new DateTime(2026, 11, 16, 12, 0, 0) };
 
@@ -42,16 +42,13 @@ namespace Artifacts
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             try { File.Delete(_path); } catch (IOException) { }
-            if (Directory.Exists(_dir))
-                Directory.Delete(_dir, true);
         }
 
-        private Waifu NewWaifu(bool withSeason) => new Waifu(null, null, null, new ListLogger(), null, null, null, _time,
-            new Sanakan.Services.Shinden(null, null, null, new ListLogger(), _time, withSeason ? _dir : null), null, _config);
-
-        private Task SaveSeasonAsync() => CacheFile.WriteAsync(
-            Path.Combine(_dir, "seasons", $"{SeasonSnapshot.KeyOf(2026, AnimeSeason.Autumn)}.json"),
-            new SeasonSnapshot { Year = 2026, Season = AnimeSeason.Autumn, UpdatedAt = _time.Now(), Titles = new List<ulong> { 1 }, Characters = new List<ulong> { 15 } });
+        private Waifu NewWaifu(bool withSeason)
+        {
+            _shinden.Current = withSeason ? SeasonShindenStub.Season(2026, "fall", 15) : null;
+            return new Waifu(null, null, null, new ListLogger(), null, null, null, _time, _shinden.Service(_time), null, _config);
+        }
 
         private User Player()
         {
@@ -73,8 +70,6 @@ namespace Artifacts
         [Fact]
         public async Task BuyingIt_GivesTwoTradableCardsOfTheCurrentSeason()
         {
-            await SaveSeasonAsync();
-
             var result = await NewWaifu(true).ExecuteShopAsync(ShopType.Normal, _config, Users.Discord(PlayerId), ShopNumber, "2");
 
             Assert.Contains("Pakiet kart z sezonu (jesień 2026) x2", result.Description);
