@@ -2174,12 +2174,14 @@ namespace Sanakan.Services.PocketWaifu
                     return (toReturn, CardDrawing.AlreadyDrawn);
 
                 var pictures = new ImageProcessing.CardPictureCache();
+                var took = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
                     if (cardMissing)
                     {
                         using (var image = await _img.GetWaifuCardAsync(card, pictures))
                         {
+                            MemoryReport.LogHeavyDrawing(_logger, $"card {card.Id}", image, took.Elapsed);
                             if (background && pictures.HasFailure)
                             {
                                 if (force)
@@ -2203,8 +2205,10 @@ namespace Sanakan.Services.PocketWaifu
 
                     if (profileMissing)
                     {
+                        took.Restart();
                         using (var cardImage = await _img.GetWaifuInProfileCardAsync(card, pictures))
                         {
+                            MemoryReport.LogHeavyDrawing(_logger, $"profile card {card.Id}", cardImage, took.Elapsed);
                             if (background && pictures.HasFailure)
                             {
                                 if (force)
@@ -2221,7 +2225,9 @@ namespace Sanakan.Services.PocketWaifu
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError($"Waifu: generating card {card.Id}: {ex.Message}");
+                    _logger.LogError(ImageProcessing.IsOutOfMemory(ex)
+                        ? MemoryReport.ImageOutOfMemory($"drawing card {card.Id}")
+                        : $"Waifu: generating card {card.Id}: {ex.Message}");
                     return (toReturn, CardDrawing.Failed);
                 }
             }
@@ -3205,8 +3211,13 @@ namespace Sanakan.Services.PocketWaifu
                     {
                         _ = await _img.SaveCardImageFromUrlAsync(imgCheck.Url, card, isAnim);
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        if (ImageProcessing.IsOutOfMemory(ex))
+                        {
+                            _logger.LogError(MemoryReport.ImageOutOfMemory($"saving the picture of card {card.Id}"));
+                            return ExecutionResult.FromError("Nie udało się zapisać obrazka, bo bot ma teraz za mało pamięci na obrazki. Spróbuj ponownie za chwilę.");
+                        }
                         return ExecutionResult.FromError(CardImageSaveError(card, isAnim));
                     }
                     card.IsAnimatedImage = isAnim;

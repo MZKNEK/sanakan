@@ -29,11 +29,24 @@ namespace Sanakan.Services
     {
         public const long MaxImageBytes = 40 * 1024 * 1024;
         public const int MaxImageDimension = 8192;
-        public const long MaxImagePixels = 64_000_000;
+        public const long MaxImagePixels = 128_000_000;
         // the default pool scales with the machine's total memory; this caps what stays reserved between images
         public const int MemoryPoolMegabytes = 1024;
         // all pictures alive at once; past it a drawing fails instead of the system killing the bot for its memory
-        public const int MemoryLimitMegabytes = 3072;
+        public const int MemoryLimitMegabytes = 4096;
+
+        // a drawing past MemoryLimitMegabytes; decoders report it as broken content, so the causes are searched too
+        public static bool IsOutOfMemory(Exception ex)
+        {
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                if (e is SixLabors.ImageSharp.Memory.InvalidMemoryOperationException)
+                    return true;
+                if (e is AggregateException all && all.InnerExceptions.Any(IsOutOfMemory))
+                    return true;
+            }
+            return false;
+        }
 
         public static void LimitMemoryPool()
             => Configuration.Default.MemoryAllocator = SixLabors.ImageSharp.Memory.MemoryAllocator.Create(

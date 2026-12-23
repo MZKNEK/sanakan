@@ -8,6 +8,7 @@ using System.Runtime;
 using System.Text;
 using System.Threading;
 using Discord.WebSocket;
+using SixLabors.ImageSharp;
 using static System.FormattableString;
 
 namespace Sanakan.Services
@@ -16,8 +17,13 @@ namespace Sanakan.Services
     {
         private const long MiB = 1024 * 1024;
 
+        // a drawing whose frames take at least this much is logged with the memory of the process right after it
+        private const long HeavyDrawingBytes = 128 * MiB;
+
         private static long _hourPeak;
         private static long _dayPeak;
+        private static int _hourImageFailures;
+        private static int _dayImageFailures;
         private static Timer _sampler;
         private static Timer _reporter;
         private static Timer _store;
@@ -69,12 +75,33 @@ namespace Sanakan.Services
         }
 
         public static string Flush(Func<string> discord = null)
-            => $"Memory (60 min):\n{Describe(Interlocked.Exchange(ref _hourPeak, 0), discord)}";
+            => $"Memory (60 min):\n{Describe(Interlocked.Exchange(ref _hourPeak, 0), discord, Interlocked.Exchange(ref _hourImageFailures, 0))}";
 
         public static string FlushDaily(Func<string> discord = null)
-            => $"Memory:\n{Describe(Interlocked.Exchange(ref _dayPeak, 0), discord)}";
+            => $"Memory:\n{Describe(Interlocked.Exchange(ref _dayPeak, 0), discord, Interlocked.Exchange(ref _dayImageFailures, 0))}";
 
-        public static string Describe(long peak, Func<string> discord)
+        // counted for the reports; the line says what was not drawn and how much the process held then
+        public static string ImageOutOfMemory(string what)
+        {
+            Interlocked.Increment(ref _hourImageFailures);
+            Interlocked.Increment(ref _dayImageFailures);
+            return Invariant($"Images: out of memory while {what} (limit {ImageProcessing.MemoryLimitMegabytes} MiB, process {Mb(ProcessBytes())} MiB)");
+        }
+
+        // the frames of a big animation are most of what its drawing needs, the process right after shows how close it came
+        public static void LogHeavyDrawing(ILogger logger, string what, Image image, TimeSpan took)
+        {
+            if (logger == null || image == null)
+                return;
+
+            var frames = (long)image.Width * image.Height * (image.PixelType.BitsPerPixel / 8) * image.Frames.Count;
+            if (frames < HeavyDrawingBytes)
+                return;
+
+            logger.LogRoutine(Invariant($"Images: {what}: {image.Frames.Count} frames, ~{Mb(frames)} MiB of frames, process {Mb(ProcessBytes())} MiB, {took.TotalSeconds:0.0} s"));
+        }
+
+        public static string Describe(long peak, Func<string> discord, int imageFailures = 0)
         {
             var process = ProcessBytes();
             var gc = GC.GetGCMemoryInfo();
@@ -93,6 +120,7 @@ namespace Sanakan.Services
 
             // working set and committed GC memory are measured differently, so this is only an estimate
             rows.Add(new[] { "outside GC", Invariant($"~{Mb(Math.Max(0, process - gc.TotalCommittedBytes))} MiB (incl. image pool, limit {ImageProcessing.MemoryPoolMegabytes} MiB)") });
+            rows.Add(new[] { "images", Invariant($"limit {ImageProcessing.MemoryLimitMegabytes} MiB at once, out of memory {imageFailures} times") });
             rows.Add(new[] { "GC", Invariant($"{(GCSettings.IsServerGC ? "server" : "workstation")}, collections gen0/1/2: {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}") });
             rows.Add(new[] { "query cache", Invariant($"{QueryCache.EntryCount} entries, size {QueryCache.CurrentSize}/{QueryCache.SizeLimit}") });
 

@@ -344,8 +344,8 @@ namespace Artifacts
         [Fact]
         public async Task AMovingPictureKeepsOnlyTheFramesOfThePixelBudget()
         {
-            // 2000 x 1000 lets 32 frames into the budget of 64 million pixels
-            var images = new Dictionary<long, string> { [1] = Webp("big.webp", 2000, 1000, 40), [2] = Webp("small.webp", 100, 100, 200) };
+            // 2000 x 2000 lets 32 frames into the budget of 128 million pixels
+            var images = new Dictionary<long, string> { [1] = Webp("big.webp", 2000, 2000, 40), [2] = Webp("small.webp", 100, 100, 200) };
             var layout = ProfileCatalog.FindPreset("minimal").Make();
             layout.Ultra = new UltraLayer { Image = 1 };
             layout.Animate = ProfileLayout.AnimateUltra;

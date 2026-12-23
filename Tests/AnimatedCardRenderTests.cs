@@ -62,12 +62,12 @@ namespace Artifacts
 
             var animated = Sanakan.Services.PocketWaifu.Waifu.CardImageSaveError(NewCard(3, null), true);
             Assert.StartsWith(still, animated);
-            Assert.EndsWith("Animacja może mieć łącznie do 64 mln pikseli (szerokość × wysokość × liczba klatek), czyli przy 448×650 około 219 klatek.", animated);
+            Assert.EndsWith("Animacja może mieć łącznie do 128 mln pikseli (szerokość × wysokość × liczba klatek), czyli przy 448×650 około 439 klatek.", animated);
 
             var ultimate = Sanakan.Services.PocketWaifu.Waifu.CardImageSaveError(NewCard(3, null, Quality.Lambda), true);
-            Assert.EndsWith("czyli przy 475×667 około 202 klatek.", ultimate);
-            Assert.True(ImageProcessing.FitsPixelBudget(475, 667, 202));
-            Assert.False(ImageProcessing.FitsPixelBudget(475, 667, 203));
+            Assert.EndsWith("czyli przy 475×667 około 404 klatek.", ultimate);
+            Assert.True(ImageProcessing.FitsPixelBudget(475, 667, 404));
+            Assert.False(ImageProcessing.FitsPixelBudget(475, 667, 405));
         }
 
         [Fact]

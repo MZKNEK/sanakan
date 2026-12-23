@@ -419,9 +419,9 @@ namespace Sanakan.Api.Controllers
                     Response.Headers.CacheControl = "no-store";
                     return File(stream, "image/webp");
                 }
-                catch (SixLabors.ImageSharp.Memory.InvalidMemoryOperationException ex)
+                catch (Exception ex) when (ImageProcessing.IsOutOfMemory(ex))
                 {
-                    _logger?.LogError($"API: profile {what} u{id} needs too much memory: {ex.Message}");
+                    _logger?.LogError(MemoryReport.ImageOutOfMemory($"drawing profile {what} u{id} for the API"));
                     return "Profile too big to draw".ToResponse(422);
                 }
                 finally

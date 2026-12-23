@@ -149,13 +149,16 @@ namespace Sanakan.Services
         // a moving profile that runs out of memory (ImageProcessing.MemoryLimitMegabytes) is drawn again still
         public async Task<Image> GetLayeredProfileAsync(ProfileLayout layout, ProfileRenderData data)
         {
+            var took = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                return await DrawLayeredProfileAsync(layout, data);
+                var image = await DrawLayeredProfileAsync(layout, data);
+                MemoryReport.LogHeavyDrawing(_logger, $"profile of {data.Nick}", image, took.Elapsed);
+                return image;
             }
-            catch (SixLabors.ImageSharp.Memory.InvalidMemoryOperationException ex) when (layout.Animate != null)
+            catch (Exception ex) when (layout.Animate != null && IsOutOfMemory(ex))
             {
-                _logger?.LogError($"Profile: {data.Nick} drawn still, the moving part needs too much memory: {ex.Message}");
+                _logger?.LogError(MemoryReport.ImageOutOfMemory($"drawing the moving profile of {data.Nick}, drawn still"));
                 var still = layout.Clone();
                 still.Animate = null;
                 return await DrawLayeredProfileAsync(still, data);
@@ -231,7 +234,9 @@ namespace Sanakan.Services
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger?.LogError($"Profile: picture {path} left out: {ex.GetType().Name}: {ex.Message}");
+                _logger?.LogError(IsOutOfMemory(ex)
+                    ? MemoryReport.ImageOutOfMemory($"loading profile picture {path}, left out")
+                    : $"Profile: picture {path} left out: {ex.GetType().Name}: {ex.Message}");
                 return new Image<Rgba32>(1, 1);
             }
         }

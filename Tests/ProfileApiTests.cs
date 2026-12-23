@@ -224,7 +224,7 @@ namespace Artifacts
         {
             static byte[] Gif(int frames)
             {
-                using var image = new Image<Rgba32>(400, 400);
+                using var image = new Image<Rgba32>(800, 400);
                 for (int i = 1; i < frames; i++)
                     image.Frames.CreateFrame(new Rgba32((byte)i, 0, 0, 255));
                 using var stream = new MemoryStream();
@@ -232,7 +232,7 @@ namespace Artifacts
                 return stream.ToArray();
             }
 
-            // 400 x 400 x 400 frames is the 64 million pixels of the budget
+            // 800 x 400 x 400 frames is the 128 million pixels of the budget
             var fits = (await Controller().UploadPictureAsync(PlayerId, Upload(Gif(400), "fits.gif"), "ultra")).Value;
             var over = await Controller().UploadPictureAsync(PlayerId, Upload(Gif(401), "over.gif"), "ultra");
 
