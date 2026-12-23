@@ -1,8 +1,15 @@
-# 1.5.2.1
+# 1.5.2.2
 
 Data: 2026-12-23
 
-- Dodano polecenie `rózga`, które zużywa magiczną rózgę na kartę wybranej postaci z Shindena i od razu daje kartę, jeśli w talii jest miejsce.
-- Dodano zgłaszanie poleceniem `rózga` wymyślonych postaci (imię i nazwisko, tytuł oraz link z informacjami o postaci) albo kolejnej karty istniejącej wymyślonej postaci; zgłoszenie czeka na decyzję administracji, a po odrzuceniu rózga wraca.
-- Dodano polecenie `rózga wycofaj`, które wycofuje czekające zgłoszenie i oddaje rózgę, oraz polecenie `rózgi`, które pokazuje Twoje ostatnie zgłoszenia.
-- Dodano wiadomość prywatną od bota, gdy zgłoszenie zostanie przyjęte albo odrzucone, wraz z powodem odrzucenia.
+- Zwiększono limit długości animacji ustawianej kamerą: przy zalecanym rozmiarze karty mieści się teraz około 439 klatek zamiast 219, a na kartach ultimate około 404 zamiast 202.
+- Zwiększono limit wielkości animowanych obrazków w profilu.
+- Zmieniono komunikat po odrzuceniu obrazka karty: podaje teraz dopuszczalną wagę pliku, wymiary i formaty, a przy kamerze także, ile klatek się zmieści.
+- Naprawiono komunikat przy zbyt ciężkim pliku, który zamiast o wadze mówił o niedozwolonym rozszerzeniu.
+- Dodano osobny komunikat, gdy obrazka nie da się zapisać, bo bot ma chwilowo za mało pamięci.
+- Przyspieszono rysowanie ruchomych profili i zmniejszono ryzyko, że przy dużym obciążeniu bota wyjdą nieruchome.
+
+## Techniczne
+
+- Rysowanie animowanych kart i profili zużywa teraz mniej więcej o połowę mniej pamięci.
+- Bot zapisuje w dzienniku przypadki, gdy przy rysowaniu obrazków zabraknie pamięci, oraz bardzo duże animacje.
