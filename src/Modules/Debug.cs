@@ -2440,6 +2440,163 @@ namespace Sanakan.Modules
             }
         }
 
+        public const uint MaxGivenPacks = 100;
+
+        [Command("gpack", RunMode = RunMode.Async), Priority(1), RequireDev]
+        [Summary("daje użytkownikowi pakiety kart: zwykły (2 karty), duży (20 kart), sezon (2 karty, klucz sezonu, niepodanie - bieżący) albo tytuł (2 niewymienialne karty, id tytułu na shinden)")]
+        [Remarks("Sniku tytuł 3 1")]
+        public async Task GiveBoosterPacksAsync([Summary("nazwa użytkownika")]SocketGuildUser user, [Summary("rodzaj pakietu (zwykły/duży/sezon/tytuł)")]string type,
+            [Summary("liczba pakietów")]uint count = 1, [Summary("klucz sezonu lub id tytułu")]string source = null)
+        {
+            async Task ErrorAsync(string text) => await SafeReplyAsync("", embed: text.ToEmbedMessage(EMType.Error).Build());
+
+            var itemType = ParseGivenPackType(type);
+            if (itemType == null)
+            {
+                await ErrorAsync($"Nieznany rodzaj pakietu `{type}`, dostępne: zwykły, duży, sezon, tytuł.");
+                return;
+            }
+
+            if (count < 1 || count > MaxGivenPacks)
+            {
+                await ErrorAsync($"Liczba pakietów musi być od 1 do {MaxGivenPacks}.");
+                return;
+            }
+
+            ulong titleId = 0;
+            string season = null;
+            string nameSuffix = "";
+            switch (itemType.Value)
+            {
+                case ItemType.SeasonBoosterPack:
+                {
+                    Services.Cache.SeasonSnapshot snapshot;
+                    if (string.IsNullOrWhiteSpace(source))
+                    {
+                        snapshot = await _shinden.GetCurrentSeasonAsync();
+                        if (snapshot == null)
+                        {
+                            await ErrorAsync($"Nie udało się pobrać bieżącego sezonu z shindena: `{_shinden.Seasons.LastError ?? "brak danych"}`.");
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        if (!Services.Cache.SeasonSnapshot.TryParseKey(source, out _, out _))
+                        {
+                            await ErrorAsync($"Niepoprawny klucz sezonu `{source}`, np. `2026-fall`.");
+                            return;
+                        }
+
+                        var result = await _shinden.GetSeasonAsync(source);
+                        if (result.Season == null)
+                        {
+                            await ErrorAsync(SeasonError(source, result));
+                            return;
+                        }
+                        snapshot = result.Season;
+                    }
+
+                    if (snapshot.Characters.Count == 0)
+                    {
+                        await ErrorAsync($"Sezon `{snapshot.Key}` nie ma postaci.");
+                        return;
+                    }
+
+                    season = snapshot.Key;
+                    nameSuffix = $" ({snapshot.Name()})";
+                    break;
+                }
+
+                case ItemType.RandomTitleBoosterPackSingleE:
+                {
+                    if (!ulong.TryParse(source, out titleId) || titleId == 0)
+                    {
+                        await ErrorAsync("Podaj id tytułu na shindenie.");
+                        return;
+                    }
+
+                    var (info, notFound) = await _shinden.GetInfoFromTitleWithStatusAsync(titleId);
+                    if (info == null)
+                    {
+                        await ErrorAsync(notFound ? $"Shinden nie ma tytułu o id `{titleId}`." : $"Nie udało się pobrać tytułu `{titleId}` z shindena.");
+                        return;
+                    }
+
+                    var (characters, _) = await _shinden.GetCharactersFromTitleWithStatusAsync(titleId);
+                    if (characters == null)
+                    {
+                        await ErrorAsync($"Nie udało się pobrać postaci tytułu `{titleId}` z shindena.");
+                        return;
+                    }
+
+                    if (!characters.Any(x => x.CharacterId > 0))
+                    {
+                        await ErrorAsync($"Tytuł _{info.Title}_ nie ma postaci.");
+                        return;
+                    }
+
+                    nameSuffix = $" ({info.Title})";
+                    break;
+                }
+
+                default:
+                    if (!string.IsNullOrWhiteSpace(source))
+                    {
+                        await ErrorAsync("Klucz sezonu albo id tytułu podaje się tylko przy pakiecie z sezonu lub tytułu.");
+                        return;
+                    }
+                    break;
+            }
+
+            var sample = CreateGivenPack(itemType.Value, titleId, season, nameSuffix);
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                var botuser = await db.GetUserOrCreateSimpleAsync(user.Id, _time);
+                for (int i = 0; i < count; i++)
+                {
+                    var pack = CreateGivenPack(itemType.Value, titleId, season, nameSuffix);
+                    pack.GameDeck = botuser.GameDeck;
+                    db.BoosterPacks.Add(pack);
+                }
+
+                await db.SaveChangesAsync();
+
+                QueryCache.ExpireTag(new string[] { CacheTags.User(botuser.Id) });
+            }
+
+            string cnt = (count > 1) ? $" x{count}" : "";
+            await SafeReplyAsync("", embed: $"{user.Mention} otrzymał _{sample.Name}_{cnt}.\nKart w pakiecie: {sample.CardCnt}, łącznie: {sample.CardCnt * count}."
+                .ToEmbedMessage(EMType.Success).Build());
+        }
+
+        public static ItemType? ParseGivenPackType(string type)
+        {
+            switch (type?.ToLowerInvariant())
+            {
+                case "zwykły": case "zwykly":
+                    return ItemType.RandomBoosterPackSingleE;
+                case "duży": case "duzy":
+                    return ItemType.BigRandomBoosterPackE;
+                case "sezon": case "sezonowy":
+                    return ItemType.SeasonBoosterPack;
+                case "tytuł": case "tytul":
+                    return ItemType.RandomTitleBoosterPackSingleE;
+                default:
+                    return null;
+            }
+        }
+
+        public static BoosterPack CreateGivenPack(ItemType type, ulong titleId, string season, string nameSuffix)
+        {
+            var pack = type.ToBoosterPack();
+            pack.Title = titleId;
+            pack.Season = season;
+            pack.Name += nameSuffix;
+            pack.CardSourceFromPack = CardSource.GodIntervention;
+            return pack;
+        }
+
         [Command("ritem"), Priority(1), RequireDev]
         [Summary("odejmuje od użytkownika x sztuk przedmiotu")]
         [Remarks("Sniku 2 1")]
