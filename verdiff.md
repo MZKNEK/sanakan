@@ -1,5 +1,5 @@
-# 1.5.2.6
+# 1.5.2.7
 
 Data: 2026-12-25
 
-- Zmieniono komunikat przy aktualizacji karty postaci, której nie ma już na Shindenie: zamiast prośby o ponowną próbę gracz dowiaduje się, że karty nie da się zaktualizować.
+- Dodano możliwość wyzwalania kart poza Discordem, np. prosto z okna karty lub oferty wymiany w aplikacji, z tym samym kosztem i zasadami co polecenie wyzwól.
