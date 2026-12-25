@@ -544,6 +544,44 @@ namespace Sanakan.Api.Controllers
                 return "Waifu changed!".ToResponse(200);
             });
 
+        /// <summary>
+        /// Wyzwala kartę: zmienia niewymienialną na wymienialną za CT (jak polecenie wyzwól)
+        /// </summary>
+        /// <remarks>
+        /// Koszt: 200 CT, 150 CT przy karmie co najmniej 2000 lub najwyżej -2000, 2000 CT za kartę z figurki (ultimate); gracz dostaje 2 punkty karmy.
+        /// Błędy mają pole code: not_found, already_tradable, on_expedition, in_exchange (trwa wymiana na discordzie),
+        /// not_enough_ct (details.cost - koszt, details.ct - saldo).
+        /// </remarks>
+        /// <param name="wid">WID karty</param>
+        /// <response code="404">Card not found</response>
+        /// <response code="409">The card can't be unleashed now</response>
+        [HttpPost("card/{wid}/unleash"), ProducesResponseType(typeof(CardUnleashResult), 200)]
+        public Task<IActionResult> UnleashCardAsync(ulong wid)
+            => RunAsPlayerAsync("unleash", async (db, discordId) =>
+            {
+                if (_sessions?.SessionExist(discordId, typeof(ExchangeSession)) == true)
+                    return ApiResponses.Conflict(InExchangeCode, "User is in an exchange!");
+
+                var buser = await db.Users.AsQueryable().Where(x => x.Id == discordId).Include(x => x.Stats)
+                    .Include(x => x.GameDeck).ThenInclude(x => x.Cards.Where(c => c.Id == wid)).AsSplitQuery().FirstAsync();
+                var (error, cost) = CardUnleash.Apply(buser, buser.GameDeck.Cards.FirstOrDefault(x => x.Id == wid));
+
+                switch (error)
+                {
+                    case CardUnleash.Error.NotFound:
+                        return ApiResponses.WithCode(404, CardNotFoundCode, "Card not found!");
+                    case CardUnleash.Error.AlreadyTradable:
+                        return ApiResponses.Conflict(AlreadyTradableCode, "Card is already tradable!");
+                    case CardUnleash.Error.OnExpedition:
+                        return ApiResponses.Conflict(OnExpeditionCode, "Card is on expedition!");
+                    case CardUnleash.Error.NotEnoughCt:
+                        return ApiResponses.Conflict(NotEnoughCtCode, "Not enough CT!", new { cost, ct = buser.GameDeck.CTCnt });
+                }
+
+                await db.SaveChangesAsync();
+                return Ok(new CardUnleashResult { Id = wid, Cost = cost, Ct = buser.GameDeck.CTCnt, Karma = buser.GameDeck.Karma });
+            });
+
         private static void LowerPreviousWaifusAffection(User buser)
         {
             foreach (var card in buser.GameDeck.Cards.Where(x => x.Character == buser.GameDeck.Waifu))
@@ -661,6 +699,11 @@ namespace Sanakan.Api.Controllers
         public const string TagExistsCode = "tag_exists";
         public const string TagTooSimilarCode = "tag_too_similar";
         public const string TagLimitCode = "tag_limit";
+        public const string InExchangeCode = "in_exchange";
+        public const string CardNotFoundCode = "not_found";
+        public const string AlreadyTradableCode = "already_tradable";
+        public const string OnExpeditionCode = "on_expedition";
+        public const string NotEnoughCtCode = "not_enough_ct";
 
         private static IActionResult TagExists(Tag tag) => ApiResponses.Conflict(TagExistsCode, "Tag already exists!", new { tagId = tag.Id });
 

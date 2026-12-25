@@ -2543,43 +2543,24 @@ namespace Sanakan.Modules
         {
             if (await BlockDuringExchangeAsync()) return;
 
-            int cost = 200;
             using (var db = new Database.DatabaseContext(Config))
             {
                 var bUser = await db.GetUserOrCreateWithCardsAsync(Context.User.Id, _time, wid);
                 var thisCard = bUser.GameDeck.Cards.FirstOrDefault(x => x.Id == wid);
 
-                if (thisCard == null)
+                var error = CardUnleash.Apply(bUser, thisCard).Error;
+                if (error != CardUnleash.Error.None)
                 {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie odnaleziono karty.".ToEmbedMessage(EMType.Error).Build());
+                    var reason = error switch
+                    {
+                        CardUnleash.Error.NotFound => "nie odnaleziono karty.",
+                        CardUnleash.Error.AlreadyTradable => "ta karta jest wymienialna.",
+                        CardUnleash.Error.OnExpedition => "ta karta jest na wyprawie!",
+                        _ => "nie masz wystarczającej liczby CT.",
+                    };
+                    await SafeReplyAsync("", embed: $"{Context.User.Mention} {reason}".ToEmbedMessage(EMType.Error).Build());
                     return;
                 }
-
-                if (thisCard.IsTradable)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} ta karta jest wymienialna.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                if (thisCard.Expedition != CardExpedition.None)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} ta karta jest na wyprawie!".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                if (bUser.GameDeck.CanCreateAngel() || bUser.GameDeck.CanCreateDemon()) cost = 150;
-                if (thisCard.FromFigure) cost = 2000;
-
-                if (bUser.GameDeck.CTCnt < cost)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie masz wystarczającej liczby CT.".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                bUser.Stats.UnleashedCards += 1;
-                bUser.GameDeck.CTCnt -= cost;
-                bUser.GameDeck.Karma += 2;
-                thisCard.IsTradable = true;
 
                 await db.SaveChangesAsync();
 
