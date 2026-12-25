@@ -909,7 +909,7 @@ namespace Sanakan.Extensions
                 if (response.Code == System.Net.HttpStatusCode.NotFound)
                     card.Unique = true;
 
-                throw new Exception($"Couldn't get card info!");
+                throw new CharacterInfoException(card.Character, response.Code);
             }
 
             if (user != null)

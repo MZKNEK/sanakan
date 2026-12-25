@@ -72,6 +72,10 @@ namespace Sanakan.Modules
             ? $"Nie odnaleziono serii o ID {id}!"
             : "Brak połączenia z Shindenem! Spróbuj ponownie za chwilę.";
 
+        public static string CardUpdateFailed(Exception ex) => ex is CharacterInfoException { NotFound: true }
+            ? "tej postaci nie ma na Shindenie, więc karty nie da się zaktualizować."
+            : "nie udało się zaktualizować karty. Spróbuj ponownie za chwilę.";
+
         public static string CharacterNotFound(ulong id) => $"Nie odnaleziono postaci o ID {id}! Jeśli ID jest poprawne, Shinden może nie odpowiadać, spróbuj ponownie za chwilę.";
 
         private const string NoCardFromShinden = "nie udało się wylosować karty, brak połączenia z Shindenem. Spróbuj ponownie za chwilę, nic nie zostało zużyte.";
@@ -1025,9 +1029,13 @@ namespace Sanakan.Modules
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError($"Waifu: card update {id}: {ex}");
+                    if (ex is CharacterInfoException { NotFound: true })
+                        _logger.Log($"Waifu: card update {id}: {ex.Message}");
+                    else
+                        _logger.LogError($"Waifu: card update {id}: {(ex is CharacterInfoException ? ex.Message : ex.ToString())}");
+
                     await db.SaveChangesAsync();
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie udało się zaktualizować karty. Spróbuj ponownie za chwilę.".ToEmbedMessage(EMType.Error).Build());
+                    await SafeReplyAsync("", embed: $"{Context.User.Mention} {CardUpdateFailed(ex)}".ToEmbedMessage(EMType.Error).Build());
                 }
             }
         }
