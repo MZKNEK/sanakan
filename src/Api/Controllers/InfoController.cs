@@ -11,6 +11,7 @@ using Sanakan.Services;
 using Sanakan.Config;
 using Sanakan.Extensions;
 using Sanakan.Api.Models;
+using Sanakan.Services.PocketWaifu;
 
 namespace Sanakan.Api.Controllers
 {
@@ -27,6 +28,27 @@ namespace Sanakan.Api.Controllers
             _helper = helper;
             _config = config;
             _logger = logger;
+        }
+
+        /// <summary>
+        /// Pobiera wszystkie sklepiki z ofertami, opisami, cenami i walutami zgodnymi z komendami bota (bez logowania).
+        /// </summary>
+        [HttpGet("shops"), AllowAnonymous, ProducesResponseType(typeof(List<Shop>), 200)]
+        public IActionResult GetShopList([FromServices] Waifu waifu)
+            => Ok(Enum.GetValues<ShopType>().Select(type => Shop.From(waifu, type)).ToList());
+
+        /// <summary>
+        /// Pobiera ofertę wybranego sklepiku z opisami przedmiotów, cenami i walutą (bez logowania).
+        /// </summary>
+        /// <param name="type">normal (0) — Sklepik za TC; pvp (1) — Koszary za PC; activity (2) — Kiosk za AC.</param>
+        /// <response code="400">Nieznany typ sklepiku.</response>
+        [HttpGet("shops/{type}"), AllowAnonymous, ProducesResponseType(typeof(Shop), 200)]
+        public IActionResult GetShop(ShopType type, [FromServices] Waifu waifu)
+        {
+            if (!Enum.IsDefined(typeof(ShopType), type))
+                return "Unknown shop type!".ToResponse(400);
+
+            return Ok(Shop.From(waifu, type));
         }
 
         /// <summary>

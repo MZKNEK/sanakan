@@ -130,6 +130,28 @@ namespace Artifacts
             Assert.Equal(HttpStatusCode.Forbidden, (await _api.Client.GetAsync(route)).StatusCode);
         }
 
+        [Theory]
+        [InlineData("shops")]
+        [InlineData("shops/normal")]
+        [InlineData("shops/2")]
+        public async Task PublicShops_WithoutAuthentication_MatchThePlayerRoutes(string route)
+        {
+            var anonymous = await _api.Client.GetAsync($"/api/info/{route}");
+            Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
+
+            AsPlayer();
+            var player = await _api.Client.GetAsync($"/api/waifu/{route}");
+            Assert.Equal(await player.Content.ReadAsStringAsync(), await anonymous.Content.ReadAsStringAsync());
+        }
+
+        [Theory]
+        [InlineData("unknown")]
+        [InlineData("999")]
+        public async Task PublicShop_InvalidType_Returns400(string parameter)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await _api.Client.GetAsync($"/api/info/shops/{parameter}")).StatusCode);
+        }
+
         [Fact]
         public void PlayerIdentityWithoutDiscordId_Returns403()
         {
