@@ -2537,27 +2537,30 @@ namespace Sanakan.Modules
 
         [Command("wyzwól")]
         [Alias("unleash", "wyzwol")]
-        [Summary("zmienia kartę niewymienialną na wymienialną (200/150 CT lub 2000 CT w przypadku ultimate)")]
-        [Remarks("8651"), RequireWaifuCommandChannel]
-        public async Task UnleashCardAsync([Summary("WID")] ulong wid)
+        [Summary("zmienia karty niewymienialne na wymienialne (200/150 CT lub 2000 CT w przypadku ultimate za kartę); gdy którejś karty nie da się wyzwolić, żadna nie zostaje wyzwolona")]
+        [Remarks("8651 8652"), RequireWaifuCommandChannel]
+        public async Task UnleashCardAsync([Summary("WIDs")] params ulong[] wids)
         {
             if (await BlockDuringExchangeAsync()) return;
 
             using (var db = new Database.DatabaseContext(Config))
             {
-                var bUser = await db.GetUserOrCreateWithCardsAsync(Context.User.Id, _time, wid);
-                var thisCard = bUser.GameDeck.Cards.FirstOrDefault(x => x.Id == wid);
+                var bUser = await db.GetUserOrCreateWithCardsAsync(Context.User.Id, _time, wids);
 
-                var error = CardUnleash.Apply(bUser, thisCard).Error;
-                if (error != CardUnleash.Error.None)
+                var result = CardUnleash.Apply(bUser, wids);
+                if (result.Error != CardUnleash.Error.None)
                 {
-                    var reason = error switch
+                    var many = wids.Distinct().Count() > 1;
+                    var reason = result.Error switch
                     {
-                        CardUnleash.Error.NotFound => "nie odnaleziono karty.",
+                        CardUnleash.Error.NotFound => many ? $"nie odnaleziono karty {result.FailedId}." : "nie odnaleziono karty.",
                         CardUnleash.Error.AlreadyTradable => "ta karta jest wymienialna.",
                         CardUnleash.Error.OnExpedition => "ta karta jest na wyprawie!",
-                        _ => "nie masz wystarczającej liczby CT.",
+                        _ => many ? $"nie masz wystarczającej liczby CT (potrzeba {result.Cost} CT)." : "nie masz wystarczającej liczby CT.",
                     };
+                    if (many && result.Error is CardUnleash.Error.AlreadyTradable or CardUnleash.Error.OnExpedition)
+                        reason = $"{bUser.GameDeck.Cards.First(x => x.Id == result.FailedId).GetIdWithUrl()} {reason}";
+
                     await SafeReplyAsync("", embed: $"{Context.User.Mention} {reason}".ToEmbedMessage(EMType.Error).Build());
                     return;
                 }
@@ -2566,7 +2569,10 @@ namespace Sanakan.Modules
 
                 QueryCache.ExpireTag(new string[] { CacheTags.User(bUser.Id) });
 
-                await SafeReplyAsync("", embed: $"{Context.User.Mention} wyzwolił kartę {thisCard.GetString(false, false, true)}".ToEmbedMessage(EMType.Success).Build());
+                var unleashed = result.Cards.Count > 1
+                    ? $"wyzwolił {Polish.Count(result.Cards.Count, "kartę", "karty", "kart")} za {result.Cost} CT."
+                    : $"wyzwolił kartę {result.Cards[0].GetString(false, false, true)}";
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} {unleashed}".ToEmbedMessage(EMType.Success).Build());
             }
         }
 

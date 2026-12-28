@@ -184,6 +184,118 @@ namespace Artifacts
             Assert.Equal(404, (await controller.UnleashCardAsync(CardId)).StatusOf());
         }
 
+        [Theory]
+        [InlineData(1996, new[] { 200, 200, 150 })]
+        [InlineData(-2002, new[] { 150, 150, 200 })]
+        public void Many_PriceEachCardAtTheKarmaLeftByThePreviousOne(double karma, int[] costs)
+        {
+            var user = new User().Default(Player, System.DateTime.Now);
+            user.GameDeck.Karma = karma;
+            user.GameDeck.CTCnt = 10000;
+            foreach (var id in new ulong[] { 1, 2, 3 })
+                user.GameDeck.Cards.Add(NewCard(id));
+
+            var result = CardUnleash.Apply(user, new ulong[] { 1, 2, 3, 2 });
+
+            Assert.Equal(CardUnleash.Error.None, result.Error);
+            Assert.Equal(costs.Sum(), result.Cost);
+            Assert.Equal(new ulong[] { 1, 2, 3 }, result.Cards.Select(x => x.Id));
+            Assert.Equal((10000L - costs.Sum(), karma + 6, 3L), (user.GameDeck.CTCnt, user.GameDeck.Karma, user.Stats.UnleashedCards));
+            Assert.All(user.GameDeck.Cards, x => Assert.True(x.IsTradable));
+        }
+
+        [Fact]
+        public async Task Command_ManyCards_SameStateAsOneByOne()
+        {
+            var ultimate = NewCard(CardId);
+            ultimate.FromFigure = true;
+            var twinUltimate = NewCard(CardId + 1);
+            twinUltimate.FromFigure = true;
+            await SeedAsync(ct: 3000, karma: 1996, (Player, ultimate), (Player, NewCard(201)), (Player, NewCard(301)),
+                (Twin, twinUltimate), (Twin, NewCard(202)), (Twin, NewCard(302)));
+
+            // 2000 for the ultimate, 200 at karma 1998, 150 at 2000
+            Assert.Contains("wyzwolił 3 karty za 2350 CT", await _h.RunAsync(Player, m => m.UnleashCardAsync(CardId, 201, 301, 201)));
+            foreach (var wid in new[] { CardId + 1, 202ul, 302ul })
+                Assert.Contains("wyzwolił kartę", await _h.RunAsync(Twin, m => m.UnleashCardAsync(wid)));
+
+            Assert.Equal((650L, 2002.0, 3L, (bool?)true), State(Player, CardId));
+            Assert.Equal(State(Player, CardId), State(Twin, CardId + 1));
+            Assert.Equal(State(Player, 301), State(Twin, 302));
+        }
+
+        [Fact]
+        public async Task Command_ManyCards_OneRefused_ChangesNothing()
+        {
+            var expedition = NewCard(102);
+            expedition.Expedition = CardExpedition.NormalItemWithExp;
+            await SeedAsync(ct: 300, cards: new[] { (Player, NewCard(CardId)), (Player, expedition), (Player, NewCard(103, tradable: true)), (Player, NewCard(104)) });
+
+            Assert.Contains("nie odnaleziono karty 999", await _h.RunAsync(Player, m => m.UnleashCardAsync(CardId, 999)));
+            Assert.Contains("ta karta jest wymienialna", await _h.RunAsync(Player, m => m.UnleashCardAsync(CardId, 103)));
+            Assert.Contains("ta karta jest na wyprawie", await _h.RunAsync(Player, m => m.UnleashCardAsync(102, CardId)));
+            Assert.Contains("nie masz wystarczającej liczby CT (potrzeba 400 CT)", await _h.RunAsync(Player, m => m.UnleashCardAsync(CardId, 104)));
+            Assert.Contains("nie odnaleziono karty", await _h.RunAsync(Player, m => m.UnleashCardAsync()));
+
+            Assert.Equal((300L, 0.0, 0L, (bool?)false), State(Player, CardId));
+            Assert.False(State(Player, 104).Tradable);
+        }
+
+        [Fact]
+        public async Task ApiMany_UnleashesAll_AndRefusesARepeat()
+        {
+            await SeedAsync(ct: 1000, karma: 1998, (Player, NewCard(CardId)), (Player, NewCard(201)), (Twin, NewCard(202)));
+
+            var result = Assert.IsType<CardsUnleashResult>(Assert.IsType<OkObjectResult>(
+                await Controller().UnleashCardsAsync(new List<ulong> { CardId, 201, CardId })).Value);
+            Assert.Equal(new ulong[] { CardId, 201 }, result.Ids);
+            Assert.Equal((350L, 650L, 2002.0), (result.Cost, result.Ct, result.Karma));
+            Assert.Equal((650L, 2002.0, 2L, (bool?)true), State(Player, 201));
+
+            var again = await Controller().UnleashCardsAsync(new List<ulong> { CardId });
+            Assert.Equal(PlayerController.AlreadyTradableCode, ApiBody.Code(again));
+            Assert.Equal(CardId, ApiBody.Detail(again, "wid"));
+        }
+
+        [Fact]
+        public async Task ApiMany_OneBadCardOrTooLittleCt_ChangesNothing()
+        {
+            var expedition = NewCard(102);
+            expedition.Expedition = CardExpedition.NormalItemWithExp;
+            await SeedAsync(ct: 300, cards: new[] { (Player, NewCard(CardId)), (Player, expedition), (Player, NewCard(104)), (Other, NewCard(105)) });
+
+            var foreign = await Controller().UnleashCardsAsync(new List<ulong> { CardId, 105 });
+            Assert.Equal(404, foreign.StatusOf());
+            Assert.Equal((PlayerController.CardNotFoundCode, (object)105ul), (ApiBody.Code(foreign), ApiBody.Detail(foreign, "wid")));
+
+            var onExpedition = await Controller().UnleashCardsAsync(new List<ulong> { CardId, 102 });
+            Assert.Equal((PlayerController.OnExpeditionCode, (object)102ul), (ApiBody.Code(onExpedition), ApiBody.Detail(onExpedition, "wid")));
+
+            var poor = await Controller().UnleashCardsAsync(new List<ulong> { CardId, 104 });
+            Assert.Equal(PlayerController.NotEnoughCtCode, ApiBody.Code(poor));
+            Assert.Equal((400, 300L), (ApiBody.Detail(poor, "cost"), ApiBody.Detail(poor, "ct")));
+
+            Assert.Equal(400, (await Controller().UnleashCardsAsync(new List<ulong>())).StatusOf());
+            Assert.Equal(400, (await Controller().UnleashCardsAsync(Enumerable.Range(1, PlayerController.MaxCardsPerOperation + 1).Select(x => (ulong)x).ToList())).StatusOf());
+
+            Assert.Equal((300L, 0.0, 0L, (bool?)false), State(Player, CardId));
+            Assert.False(State(Player, 104).Tradable);
+        }
+
+        [Fact]
+        public async Task ApiMany_BlockedDuringDiscordExchange()
+        {
+            await SeedAsync(cards: (Player, NewCard(CardId)));
+            using var sessions = _h.NewSessions();
+            sessions.Initialize(new EmptyServiceProvider());
+            Assert.True(await sessions.TryAddSession(new ExchangeSession(SocketTestObjects.User(Other), SocketTestObjects.User(Player), _h.Config, _h.Time, null)));
+
+            var result = await Controller(sessions).UnleashCardsAsync(new List<ulong> { CardId });
+
+            Assert.Equal(PlayerController.InExchangeCode, ApiBody.Code(result));
+            Assert.Equal((1000L, 0.0, 0L, (bool?)false), State(Player, CardId));
+        }
+
         [Fact]
         public async Task Command_KeepsItsReplies()
         {

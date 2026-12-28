@@ -100,7 +100,7 @@ public static class CommandCatalog
         ["żdodaj"] = T(ChannelKind.Waifu, c => $"żdodaj postać {c.Character}"),
         ["karcianka-"] = T(ChannelKind.Command, "karcianka-"),
         ["poświęć"] = T(ChannelKind.Waifu, c => $"poświęć {c.Card} {c.Card}"),
-        ["wyzwól"] = T(ChannelKind.Waifu, c => $"wyzwól {c.Card}"),
+        ["wyzwól"] = T(ChannelKind.Waifu, c => c.Random.Next(2) == 0 ? $"wyzwól {c.Card}" : $"wyzwól {c.Card} {c.Card} {c.Card}"),
         ["koszary"] = T(ChannelKind.Waifu, "koszary"),
         ["pomoc"] = T(ChannelKind.Command, "pomoc"),
         ["idp"] = T(ChannelKind.Command, "idp"),

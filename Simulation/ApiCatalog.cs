@@ -65,6 +65,8 @@ public static class ApiCatalog
         return $"{{\"partner\":\"{partner.Id}\",\"give\":[{give}],\"take\":[{take}]}}";
     }
 
+    private static ulong OwnCard(Context c) => c.User.Cards.Count > 0 ? c.User.Cards[c.Random.Next(c.User.Cards.Count)] : 1;
+
     private static Template Player(string path) => new($"GET api/waifu/{path}", HttpMethod.Get, Auth.Player, _ => $"api/waifu/{path}");
 
     // the site asks for the image of a card it shows; a player without sampled cards asks for a card that does not exist
@@ -116,6 +118,10 @@ public static class ApiCatalog
         // they end the bot, only for checking its exit code (ExitCodes.Update, ExitCodes.Stop)
         ["api:debug-update"] = new("POST api/Debug/update", HttpMethod.Post, Auth.Site, _ => "api/Debug/update"),
         ["api:debug-kill"] = new("POST api/Debug/kill", HttpMethod.Post, Auth.Site, _ => "api/Debug/kill"),
+        // only for --extra: unleashing one or many cards
+        ["api:unleash"] = new("extra unleash a card", HttpMethod.Post, Auth.Player, c => $"api/waifu/card/{OwnCard(c)}/unleash"),
+        ["api:unleash-many"] = new("extra unleash cards", HttpMethod.Post, Auth.Player, _ => "api/waifu/cards/unleash",
+            c => $"[{OwnCard(c)},{OwnCard(c)},{OwnCard(c)}]"),
         // only for --extra: card offers and wishlist matches between two players
         ["api:offers"] = new("extra offers", HttpMethod.Get, Auth.Player, _ => "api/waifu/offers"),
         ["api:offer-create"] = new("extra offer create", HttpMethod.Post, Auth.Player, _ => "api/waifu/offers", OfferBody),

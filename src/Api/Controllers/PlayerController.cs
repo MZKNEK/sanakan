@@ -562,25 +562,72 @@ namespace Sanakan.Api.Controllers
                 if (_sessions?.SessionExist(discordId, typeof(ExchangeSession)) == true)
                     return ApiResponses.Conflict(InExchangeCode, "User is in an exchange!");
 
-                var buser = await db.Users.AsQueryable().Where(x => x.Id == discordId).Include(x => x.Stats)
-                    .Include(x => x.GameDeck).ThenInclude(x => x.Cards.Where(c => c.Id == wid)).AsSplitQuery().FirstAsync();
-                var (error, cost) = CardUnleash.Apply(buser, buser.GameDeck.Cards.FirstOrDefault(x => x.Id == wid));
-
-                switch (error)
-                {
-                    case CardUnleash.Error.NotFound:
-                        return ApiResponses.WithCode(404, CardNotFoundCode, "Card not found!");
-                    case CardUnleash.Error.AlreadyTradable:
-                        return ApiResponses.Conflict(AlreadyTradableCode, "Card is already tradable!");
-                    case CardUnleash.Error.OnExpedition:
-                        return ApiResponses.Conflict(OnExpeditionCode, "Card is on expedition!");
-                    case CardUnleash.Error.NotEnoughCt:
-                        return ApiResponses.Conflict(NotEnoughCtCode, "Not enough CT!", new { cost, ct = buser.GameDeck.CTCnt });
-                }
+                var (buser, result) = await UnleashAsync(db, discordId, new[] { wid });
+                if (result.Error != CardUnleash.Error.None)
+                    return UnleashError(result, buser, false);
 
                 await db.SaveChangesAsync();
-                return Ok(new CardUnleashResult { Id = wid, Cost = cost, Ct = buser.GameDeck.CTCnt, Karma = buser.GameDeck.Karma });
+                return Ok(new CardUnleashResult { Id = wid, Cost = result.Cost, Ct = buser.GameDeck.CTCnt, Karma = buser.GameDeck.Karma });
             });
+
+        /// <summary>
+        /// Wyzwala wiele kart naraz (jak polecenie wyzwól z wieloma WID): wszystkie albo żadna
+        /// </summary>
+        /// <remarks>
+        /// Koszt liczony jest po kolei dla każdej karty jak przy pojedynczym wyzwalaniu: karma rośnie o 2 po każdej karcie,
+        /// więc może zmienić cenę następnych (200 CT, 150 CT przy karmie co najmniej 2000 lub najwyżej -2000, 2000 CT za ultimate).
+        /// Powtórzone WID liczą się raz. Gdy którejś karty nie da się wyzwolić albo brakuje CT, nic się nie zmienia.
+        /// Błędy mają pole code: not_found, already_tradable, on_expedition (details.wid - karta, która blokuje),
+        /// in_exchange (trwa wymiana na discordzie), not_enough_ct (details.cost - łączny koszt, details.ct - saldo).
+        /// </remarks>
+        /// <param name="wids">WID kart (najwyżej 1000)</param>
+        /// <response code="400">No cards / too many cards</response>
+        /// <response code="404">Card not found</response>
+        /// <response code="409">A card can't be unleashed now</response>
+        [HttpPost("cards/unleash"), ProducesResponseType(typeof(CardsUnleashResult), 200)]
+        public Task<IActionResult> UnleashCardsAsync([FromBody] List<ulong> wids)
+        {
+            var invalid = ValidateCardList(wids);
+            if (invalid != null) return Task.FromResult(invalid);
+
+            return RunAsPlayerAsync("unleash", async (db, discordId) =>
+            {
+                if (_sessions?.SessionExist(discordId, typeof(ExchangeSession)) == true)
+                    return ApiResponses.Conflict(InExchangeCode, "User is in an exchange!");
+
+                var (buser, result) = await UnleashAsync(db, discordId, wids);
+                if (result.Error != CardUnleash.Error.None)
+                    return UnleashError(result, buser, true);
+
+                await db.SaveChangesAsync();
+                return Ok(new CardsUnleashResult
+                {
+                    Ids = result.Cards.Select(x => x.Id).ToList(),
+                    Cost = result.Cost,
+                    Ct = buser.GameDeck.CTCnt,
+                    Karma = buser.GameDeck.Karma,
+                });
+            });
+        }
+
+        private static async Task<(User User, CardUnleash.Result Result)> UnleashAsync(Database.DatabaseContext db, ulong discordId, IReadOnlyCollection<ulong> wids)
+        {
+            var buser = await db.Users.AsQueryable().Where(x => x.Id == discordId).Include(x => x.Stats)
+                .Include(x => x.GameDeck).ThenInclude(x => x.Cards.Where(c => wids.Contains(c.Id))).AsSplitQuery().FirstAsync();
+            return (buser, CardUnleash.Apply(buser, wids));
+        }
+
+        private static IActionResult UnleashError(CardUnleash.Result result, User buser, bool withWid)
+        {
+            var card = withWid ? new { wid = result.FailedId } : null;
+            return result.Error switch
+            {
+                CardUnleash.Error.NotFound => ApiResponses.WithCode(404, CardNotFoundCode, "Card not found!", card),
+                CardUnleash.Error.AlreadyTradable => ApiResponses.Conflict(AlreadyTradableCode, "Card is already tradable!", card),
+                CardUnleash.Error.OnExpedition => ApiResponses.Conflict(OnExpeditionCode, "Card is on expedition!", card),
+                _ => ApiResponses.Conflict(NotEnoughCtCode, "Not enough CT!", new { cost = result.Cost, ct = buser.GameDeck.CTCnt }),
+            };
+        }
 
         private static void LowerPreviousWaifusAffection(User buser)
         {
