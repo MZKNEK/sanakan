@@ -49,11 +49,13 @@ namespace Artifacts
             var logger = Logger;
             // JWT jest sprawdzany względem prawdziwego zegara, więc token musi być wystawiony "teraz"
             var time = new SystemTime();
-            // lokalny "shinden", który na wszystko odpowiada 404
-            _shindenServer = new LocalHttpServer(ctx =>
+            // lokalny "shinden", który na wszystko odpowiada 404, a o nicki - pustą listą (brak takich kont)
+            _shindenServer = new LocalHttpServer(async ctx =>
             {
-                ctx.Response.StatusCode = 404;
-                return Task.CompletedTask;
+                if (ctx.Request.Url.AbsolutePath == "/v1/users/by-ids")
+                    await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes("{ \"items\": [] }"));
+                else
+                    ctx.Response.StatusCode = 404;
             });
             var shinden = Sanakan.ShindenCompat.ShindenClient.Create(new ConfigShinden { Token = "token", UserAgent = "tests",
                 Marmolade = "marmolade", BaseUri = _shindenServer.BaseUrl }, null, null, TimeSpan.FromSeconds(5));

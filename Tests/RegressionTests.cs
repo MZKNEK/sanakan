@@ -68,16 +68,19 @@ namespace Artifacts
         [Fact]
         public void SearchLines_LinkCharacterAndTitle()
         {
-            var character = new Sanakan.ShindenCompat.Models.Entities.PersonSearch { Id = 15, FirstName = "Lelouch", LastName = "Lamperouge" };
+            Sanakan.ShindenCompat.Models.Entities.PersonSearch Character(string title, ulong? titleId = null)
+                => new() { Id = 15, FirstName = "Lelouch", LastName = "Lamperouge", Title = title, TitleId = titleId };
 
             Assert.Equal("[Code Geass](https://shinden.pl/t/99)",
                 Sanakan.Services.Shinden.TitleSearchLine(new Sanakan.ShindenCompat.Models.Entities.QuickSearch { Id = 99, Title = "Code Geass" }));
             Assert.Equal("[Lelouch Lamperouge](https://shinden.pl/character/15) ([Code Geass](https://shinden.pl/t/99))",
-                Sanakan.Services.Shinden.CharacterSearchLine(new CharacterWithTitle { Character = character, Title = "Code Geass", TitleId = 99 }));
+                Sanakan.Services.Shinden.CharacterSearchLine(Character("Code Geass", 99)));
             Assert.Equal("[Lelouch Lamperouge](https://shinden.pl/character/15) (Code Geass)",
-                Sanakan.Services.Shinden.CharacterSearchLine(new CharacterWithTitle { Character = character, Title = "Code Geass" }));
+                Sanakan.Services.Shinden.CharacterSearchLine(Character("Code Geass")));
             Assert.Equal("[Lelouch Lamperouge](https://shinden.pl/character/15)",
-                Sanakan.Services.Shinden.CharacterSearchLine(new CharacterWithTitle { Character = character, Title = "" }));
+                Sanakan.Services.Shinden.CharacterSearchLine(Character("")));
+            Assert.Equal("[Lelouch Lamperouge](https://shinden.pl/character/15)",
+                Sanakan.Services.Shinden.CharacterSearchLine(Character(null)));
         }
 
         [Fact]

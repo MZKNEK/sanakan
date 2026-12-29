@@ -389,11 +389,16 @@ namespace Artifacts
             Respond(@"[ { ""user_id"": 43, ""name"": ""Bez"", ""rank"": ""User"", ""avatar"": false } ]");
             Assert.Equal("http://cdn.shinden.eu/cdn1/other/placeholders/user/100x100.jpg", (await client.Search.UserAsync("Bez")).Body.Single().AvatarUrl);
 
-            Respond(@"[ { ""character_id"": 15, ""first_name"": ""Lelouch"", ""last_name"": ""Lamperouge"", ""picture"": 1234 } ]");
+            Respond(@"[ { ""character_id"": 15, ""first_name"": ""Lelouch"", ""last_name"": ""Lamperouge"", ""picture"": 1234, ""title"": ""Code Geass &amp; R2"", ""title_id"": 99 },
+                        { ""character_id"": 16, ""first_name"": ""Bez"", ""last_name"": ""Serii"", ""title"": null, ""title_id"": null } ]");
             var characters = await client.Search.CharacterAsync("Lelouch");
             Assert.Equal("/v1/search/characters", _stub.Requests.Last().RequestUri.AbsolutePath);
-            Assert.Equal("Lelouch Lamperouge", characters.Body.Single().ToString());
-            Assert.Equal("http://cdn.shinden.eu/cdn1/images/genuine/1234.jpg", characters.Body.Single().PictureUrl);
+            Assert.Equal("Lelouch Lamperouge", characters.Body.First().ToString());
+            Assert.Equal("Code Geass & R2", characters.Body.First().Title);
+            Assert.Equal(99ul, characters.Body.First().TitleId);
+            Assert.Null(characters.Body.Last().Title);
+            Assert.Null(characters.Body.Last().TitleId);
+            Assert.Equal("http://cdn.shinden.eu/cdn1/images/genuine/1234.jpg", characters.Body.First().PictureUrl);
 
             Respond(@"[ { ""title_id"": 100, ""title"": ""Code Geass &amp; R2"", ""type"": ""TV"", ""cover"": 777 } ]");
             var titles = await client.Search.QuickSearchAsync("Code Geass", QuickSearchType.Anime);

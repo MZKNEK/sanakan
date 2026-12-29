@@ -205,6 +205,8 @@ namespace Sanakan.ShindenCompat
             PictureId = character.PictureId ?? 0,
             FirstName = character.FirstName,
             LastName = character.LastName,
+            Title = HttpUtility.HtmlDecode(character.Title),
+            TitleId = character.TitleId,
         };
 
         public static IQuickSearch ToModel(this Remote.TitleSearchResult title) => new QuickSearch

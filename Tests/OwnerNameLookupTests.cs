@@ -27,7 +27,7 @@ namespace Artifacts
         private readonly FakeConfig _config = new FakeConfig();
         private readonly FixedTime _time = new FixedTime();
         private readonly LocalHttpServer _shindenServer;
-        private int _running, _maxRunning, _requests;
+        private int _requests;
 
         public OwnerNameLookupTests()
         {
@@ -49,17 +49,18 @@ namespace Artifacts
 
             _shindenServer = new LocalHttpServer(async ctx =>
             {
-                var path = ctx.Request.Url.AbsolutePath;
                 Interlocked.Increment(ref _requests);
-                var now = Interlocked.Increment(ref _running);
-                lock (this) _maxRunning = Math.Max(_maxRunning, now);
-                await Task.Delay(100);
-                Interlocked.Decrement(ref _running);
-
-                var id = path.Split('/')[^2];
-                await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes($@"{{ ""user_id"": ""{id}"", ""name"": ""gracz{id}"" }}"));
+                await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(UsersByIds(ctx)));
                 ctx.Response.Close();
             });
+        }
+
+        // answers v1/users/by-ids like Shinden: every asked id is an account named gracz{id}
+        internal static string UsersByIds(System.Net.HttpListenerContext ctx)
+        {
+            Assert.Equal("/v1/users/by-ids", ctx.Request.Url.AbsolutePath);
+            var ids = ctx.Request.QueryString["ids"].Split(',');
+            return "{ \"items\": [" + string.Join(",", ids.Select(id => $@"{{ ""id"": {id}, ""name"": ""gracz{id}"", ""avatar"": null }}")) + "] }";
         }
 
         public void Dispose()
@@ -79,36 +80,38 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task CardList_LooksUpTheOwnersAFewAtATime()
+        public async Task CardList_AsksForAllOwnersInOneRequest()
         {
             var page = (await Controller().GetUltimateCardsWithOffsetAndFilterAsync(0, 50, new CardsQueryFilter { OrderBy = OrderType.IdDes })).Value;
 
             Assert.Equal(Owners, page.Cards.Count());
             Assert.All(page.Cards, x => Assert.Equal($"gracz{2000 + x.Id}", x.Username));
-            Assert.Equal(Owners, _requests);
-            Assert.InRange(_maxRunning, 2, 5);
+            Assert.Equal(1, _requests);
         }
+
+        private static Func<IReadOnlyList<ulong>, Task<IReadOnlyDictionary<ulong, string>>> Values(string value)
+            => keys => Task.FromResult<IReadOnlyDictionary<ulong, string>>(keys.ToDictionary(x => x, _ => value));
 
         [Fact]
         public async Task StaleName_IsServedAtOnce_AndRefreshedOnceInTheBackground()
         {
             var cache = new KeyedCache<ulong, string>(TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), TimeSpan.FromDays(30));
             var now = new DateTime(2026, 1, 1);
-            await cache.GetAsync(1, () => Task.FromResult("stara"), now);
-            var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1 }, Values("stara"), 100, now);
+            var release = new TaskCompletionSource<IReadOnlyDictionary<ulong, string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var fetches = 0;
-            Task<string> Fetch() { Interlocked.Increment(ref fetches); return release.Task; }
+            Task<IReadOnlyDictionary<ulong, string>> Fetch(IReadOnlyList<ulong> keys) { Interlocked.Increment(ref fetches); return release.Task; }
 
             var later = now.AddDays(2);
-            Assert.Equal("stara", await cache.GetStaleAndRefreshAsync(1, Fetch, later));
-            Assert.Equal("stara", await cache.GetStaleAndRefreshAsync(1, Fetch, later));
-            release.SetResult("nowa");
+            Assert.Equal("stara", (await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1 }, Fetch, 100, later))[1]);
+            Assert.Equal("stara", (await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1 }, Fetch, 100, later))[1]);
+            release.SetResult(new Dictionary<ulong, string> { [1] = "nowa" });
             // the refresh runs on the thread pool, which a busy CI runner can delay
             for (int i = 0; i < 3000 && cache.Peek(1) != "nowa"; i++)
                 await Task.Delay(10);
 
             Assert.Equal(1, fetches);
-            Assert.Equal("nowa", await cache.GetStaleAndRefreshAsync(1, Fetch, later));
+            Assert.Equal("nowa", (await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1 }, Fetch, 100, later))[1]);
         }
 
         [Fact]
@@ -116,7 +119,43 @@ namespace Artifacts
         {
             var cache = new KeyedCache<ulong, string>(TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), TimeSpan.FromDays(30));
 
-            Assert.Equal("nowy", await cache.GetStaleAndRefreshAsync(7, () => Task.FromResult("nowy"), new DateTime(2026, 1, 1)));
+            Assert.Equal("nowy", (await cache.GetManyStaleAndRefreshAsync(new ulong[] { 7 }, Values("nowy"), 100, new DateTime(2026, 1, 1)))[7]);
+        }
+
+        [Fact]
+        public async Task Names_AreAskedForInBatches_KnownOnesAtOnce()
+        {
+            var cache = new KeyedCache<ulong, string>(TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), TimeSpan.FromDays(30));
+            var now = new DateTime(2026, 1, 1);
+            await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1, 2 }, Values("znany"), 100, now);
+            var batches = new List<int>();
+            Task<IReadOnlyDictionary<ulong, string>> Fetch(IReadOnlyList<ulong> keys)
+            {
+                lock (batches) batches.Add(keys.Count);
+                // an account that does not exist is left out
+                return Task.FromResult<IReadOnlyDictionary<ulong, string>>(keys.Where(x => x != 250).ToDictionary(x => x, x => $"n{x}"));
+            }
+
+            var names = await cache.GetManyStaleAndRefreshAsync(Enumerable.Range(1, 250).Select(x => (ulong)x).Append(3ul), Fetch, 100, now.AddHours(1));
+
+            Assert.Equal(new[] { 100, 100, 48 }, batches);
+            Assert.Equal(249, names.Count);
+            Assert.Equal("znany", names[1]);
+            Assert.Equal("n3", names[3]);
+            Assert.False(names.ContainsKey(250));
+        }
+
+        [Fact]
+        public async Task NeverSeenName_ShindenDown_Throws_KnownOneIsKept()
+        {
+            var cache = new KeyedCache<ulong, string>(TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), TimeSpan.FromDays(30));
+            var now = new DateTime(2026, 1, 1);
+            await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1 }, Values("stara"), 100, now);
+            Task<IReadOnlyDictionary<ulong, string>> Down(IReadOnlyList<ulong> keys) => throw new Exception("down");
+
+            Assert.Equal("stara", (await cache.GetManyStaleAndRefreshAsync(new ulong[] { 1 }, Down, 100, now.AddDays(2)))[1]);
+            await Assert.ThrowsAsync<Exception>(() => cache.GetManyStaleAndRefreshAsync(new ulong[] { 1, 2 }, Down, 100, now.AddDays(2)));
+            Assert.Equal("stara", cache.Peek(1));
         }
     }
 }

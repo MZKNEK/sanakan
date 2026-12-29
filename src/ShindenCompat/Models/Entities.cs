@@ -188,6 +188,8 @@ namespace Sanakan.ShindenCompat.Models.Entities
         public ulong? PictureId { get; set; }
         public string LastName { get; set; }
         public string FirstName { get; set; }
+        public string Title { get; set; }
+        public ulong? TitleId { get; set; }
         public string PersonUrl => Url.GetCharacterURL(Id);
         public string PictureUrl => Url.GetPersonPictureURL(PictureId);
 

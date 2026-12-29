@@ -122,16 +122,7 @@ namespace Sanakan.Modules
                 return;
             }
 
-            Discord.IUserMessage buildingMsg = null;
-            if (list.Count > 6)
-                buildingMsg = await SafeReplyAsync("", embed: $"📚 Przeglądanie zakurzonych półek...".ToEmbedMessage(EMType.Bot).Build());
-
-            var eList = await _shinden.GetTitlesForCharactersAsync(list);
-
-            var toSend = _shinden.GetSearchResponse(eList.Select(Services.Shinden.CharacterSearchLine), "Wybierz postać, którą chcesz wyświetlić poprzez wpisanie numeru odpowiadającemu jej na liście.");
-
-            if (buildingMsg != null)
-                await buildingMsg.DeleteAsync();
+            var toSend = _shinden.GetSearchResponse(list.Select(Services.Shinden.CharacterSearchLine), "Wybierz postać, którą chcesz wyświetlić poprzez wpisanie numeru odpowiadającemu jej na liście.");
 
             session.PList = list;
             await _shinden.SendSearchResponseAsync(Context, toSend, session);

@@ -131,6 +131,9 @@ namespace Sanakan.ShindenCompat.Models
     {
         string LastName { get; }
         string FirstName { get; }
+        // the series Shinden shows the character in; null when it has none
+        string Title { get; }
+        ulong? TitleId { get; }
         string PersonUrl { get; }
         string PictureUrl { get; }
     }

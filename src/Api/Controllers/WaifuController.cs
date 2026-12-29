@@ -2016,11 +2016,33 @@ namespace Sanakan.Api.Controllers
 
         private async Task<List<CardFinalView>> ToViewWithUsernamesAsync(List<Card> cards)
         {
-            // a page can have dozens of owners, their names are looked up a few at a time instead of one by one
-            var lookups = await Services.BoundedParallel.SelectAsync(cards.Select(x => x.GameDeck.User.Shinden).Distinct(), Services.BoundedParallel.ShindenLookups,
-                async shindenId => (shindenId, Name: await GetUsernameAsync(shindenId)));
-            var usernames = lookups.ToDictionary(x => x.shindenId, x => x.Name);
+            var usernames = await GetUsernamesAsync(cards.Select(x => x.GameDeck.User.Shinden));
             return cards.Select(x => x.ToView(usernames[x.GameDeck.User.Shinden], 0, _time)).ToList();
+        }
+
+        // a page can have dozens of owners, their names are asked for in one request
+        private async Task<Dictionary<ulong, string>> GetUsernamesAsync(IEnumerable<ulong> shindenIds)
+        {
+            var ids = shindenIds.Distinct().ToList();
+            var names = new Dictionary<ulong, string>();
+            if (_shindenFailures < MaxShindenFailures)
+            {
+                try
+                {
+                    names = await _shinden.GetUserNamesAsync(ids.Where(x => x > 1));
+                }
+                catch (Exception)
+                {
+                    Interlocked.Increment(ref _shindenFailures);
+                }
+            }
+
+            return ids.ToDictionary(x => x, x => x switch
+            {
+                0 => string.Empty,
+                1 => _client.CurrentUser.GetUserNickInGuild(),
+                _ => names.GetValueOrDefault(x) ?? _shinden.GetCachedUserName(x) ?? string.Empty,
+            });
         }
 
         private async Task<string> GetUsernameAsync(ulong shindenId)

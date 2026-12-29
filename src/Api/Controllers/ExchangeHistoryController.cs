@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Discord.WebSocket;
 using Microsoft.AspNetCore.Authorization;
@@ -25,12 +24,9 @@ namespace Sanakan.Api.Controllers
     {
         public const int MaxExchangesPerRequest = 100;
 
-        private const int MaxShindenFailures = 2;
-
         private readonly IConfig _config;
         private readonly DiscordSocketClient _client;
         private readonly Services.Shinden _shinden;
-        private int _shindenFailures;
 
         public ExchangeHistoryController(IConfig config, DiscordSocketClient client, Services.Shinden shinden)
         {
@@ -70,9 +66,7 @@ namespace Sanakan.Api.Controllers
             var playerIds = all.SelectMany(x => new[] { x.User1Id, x.User2Id }).Append(discordId).Distinct().ToList();
             var shindenIds = await db.Users.AsNoTracking().Where(x => playerIds.Contains(x.Id) && x.Shinden != 0)
                 .ToDictionaryAsync(x => x.Id, x => x.Shinden);
-            var lookups = await Services.BoundedParallel.SelectAsync(shindenIds.Values.Distinct(), Services.BoundedParallel.ShindenLookups,
-                async id => (id, Name: await GetShindenNickAsync(id)));
-            var shindenNicks = lookups.ToDictionary(x => x.id, x => x.Name);
+            var shindenNicks = await GetShindenNicksAsync(shindenIds.Values.Distinct().ToList());
             var storedNames = await db.PlayerNames.AsNoTracking().Where(x => playerIds.Contains(x.UserId)).ToDictionaryAsync(x => x.UserId, x => x.Name);
 
             var players = playerIds.ToDictionary(id => id, id =>
@@ -83,7 +77,7 @@ namespace Sanakan.Api.Controllers
                     DiscordId = id.ToString(),
                     Nick = GetNick(id) ?? (storedNames.TryGetValue(id, out var stored) ? stored : null),
                     ShindenId = shinden == 0 ? null : shinden.ToString(),
-                    ShindenNick = shinden == 0 ? null : shindenNicks[shinden],
+                    ShindenNick = shinden == 0 ? null : shindenNicks.GetValueOrDefault(shinden),
                 };
             });
 
@@ -121,24 +115,21 @@ namespace Sanakan.Api.Controllers
             return user?.GetUserNickInGuild();
         }
 
-        // after repeated failures the rest is taken from the cache, so a long history does not wait for every player
-        protected virtual async Task<string> GetShindenNickAsync(ulong shindenId)
+        // a long history can name hundreds of players, their names are asked for up to 100 at a time;
+        // when Shinden does not answer the names are taken from the cache
+        protected virtual async Task<Dictionary<ulong, string>> GetShindenNicksAsync(IReadOnlyList<ulong> shindenIds)
         {
             if (_shinden == null)
-                return null;
+                return new Dictionary<ulong, string>();
 
-            if (Volatile.Read(ref _shindenFailures) < MaxShindenFailures)
+            try
             {
-                try
-                {
-                    return await _shinden.GetUserNameAsync(shindenId);
-                }
-                catch (Exception)
-                {
-                    Interlocked.Increment(ref _shindenFailures);
-                }
+                return await _shinden.GetUserNamesAsync(shindenIds);
             }
-            return _shinden.GetCachedUserName(shindenId);
+            catch (Exception)
+            {
+                return shindenIds.ToDictionary(x => x, _shinden.GetCachedUserName);
+            }
         }
 
         protected virtual Database.DatabaseContext CreateDatabaseContext() => new Database.DatabaseContext(_config);

@@ -37,10 +37,10 @@ namespace Artifacts
             public TestController(Func<DatabaseContext> factory) : base(new FakeConfig(), null, null) => _factory = factory;
             protected override DatabaseContext CreateDatabaseContext() => _factory();
             protected override string GetNick(ulong id) => id == Other ? null : $"discord{id}";
-            protected override Task<string> GetShindenNickAsync(ulong shindenId)
+            protected override Task<Dictionary<ulong, string>> GetShindenNicksAsync(IReadOnlyList<ulong> shindenIds)
             {
-                lock (ShindenLookups) ShindenLookups.Add(shindenId);
-                return Task.FromResult($"shinden{shindenId}");
+                lock (ShindenLookups) ShindenLookups.AddRange(shindenIds);
+                return Task.FromResult(shindenIds.ToDictionary(x => x, x => $"shinden{x}"));
             }
         }
 

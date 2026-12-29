@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -26,6 +27,7 @@ namespace Artifacts
         private readonly FixedTime _time = new FixedTime();
         private readonly LocalHttpServer _shindenServer;
         private int _running, _maxRunning, _requests;
+        private readonly List<int> _batches = new();
         private volatile bool _shindenDown;
 
         private sealed class TestDatabase : DatabaseContext
@@ -72,8 +74,8 @@ namespace Artifacts
                     return;
                 }
 
-                var id = ctx.Request.Url.AbsolutePath.Split('/')[^2];
-                await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes($@"{{ ""user_id"": ""{id}"", ""name"": ""gracz{id}"" }}"));
+                lock (_batches) _batches.Add(ctx.Request.QueryString["ids"].Split(',').Length);
+                await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(OwnerNameLookupTests.UsersByIds(ctx)));
                 ctx.Response.Close();
             });
         }
@@ -171,22 +173,31 @@ namespace Artifacts
         }
 
         [Fact]
-        public async Task QueuedRefreshes_SkipTheFetch_WhenTheSourceFailedWhileTheyWaited()
+        public async Task ManyNames_AreAskedForAHundredAtATime()
+        {
+            var ids = Enumerable.Range(1, 250).Select(i => 9000 + (ulong)i).ToList();
+            var names = await Shinden().GetUserNamesAsync(ids.Append(0ul));
+
+            Assert.Equal(ids.Count, names.Count);
+            Assert.All(ids, id => Assert.Equal($"gracz{id}", names[id]));
+            Assert.Equal(new[] { 50, 100, 100 }, _batches.OrderBy(x => x));
+        }
+
+        [Fact]
+        public async Task NameFetchedWhileWaitingForASlot_IsNotAskedForAgain()
         {
             var cache = new KeyedCache<ulong, string>(TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), TimeSpan.FromDays(30), maxFetches: 1);
-            var now = new DateTime(2026, 1, 1);
-            await cache.GetAsync(1, () => Task.FromResult("a"), now);
-            await cache.GetAsync(2, () => Task.FromResult("b"), now);
-
-            var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource<IReadOnlyDictionary<ulong, string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var fetches = 0;
-            var later = now.AddDays(2);
-            var first = cache.GetAsync(1, async () => { Interlocked.Increment(ref fetches); await release.Task; throw new Exception("down"); }, later);
-            var second = cache.GetAsync(2, () => { Interlocked.Increment(ref fetches); return Task.FromResult("nowe"); }, later);
+            Task<IReadOnlyDictionary<ulong, string>> Fetch(IReadOnlyList<ulong> keys) { Interlocked.Increment(ref fetches); return release.Task; }
+            var now = new DateTime(2026, 1, 1);
 
-            release.SetResult(null);
-            Assert.Equal("a", await first);
-            Assert.Equal("b", await second);
+            var first = cache.GetManyStaleAndRefreshAsync(new ulong[] { 5 }, Fetch, 100, now);
+            var second = cache.GetManyStaleAndRefreshAsync(new ulong[] { 5 }, Fetch, 100, now);
+            release.SetResult(new Dictionary<ulong, string> { [5] = "nick" });
+
+            Assert.Equal("nick", (await first)[5]);
+            Assert.Equal("nick", (await second)[5]);
             Assert.Equal(1, fetches);
         }
     }

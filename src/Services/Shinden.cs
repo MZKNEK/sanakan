@@ -34,7 +34,7 @@ namespace Sanakan.Services
         private static readonly TimeSpan PoolMaxAge = TimeSpan.FromDays(1);
         private static readonly TimeSpan UserNameMaxAge = TimeSpan.FromHours(24);
         private static readonly TimeSpan UserNameKeepFor = TimeSpan.FromDays(30);
-        // a long list of stale names would otherwise send all its refreshes at once and use up the Shinden rate limit
+        // requests for names running at once, refreshes in the background included
         public const int UserNameFetches = 5;
 
         private readonly KeyedCache<ulong, ICharacterInfo> _characters;
@@ -193,13 +193,21 @@ namespace Sanakan.Services
 
         // null when the user does not exist, throws when shinden is unreachable and the name was never seen;
         // a name older than a day is returned at once and refreshed in the background
-        public Task<string> GetUserNameAsync(ulong shindenId)
+        public async Task<string> GetUserNameAsync(ulong shindenId)
+            => (await GetUserNamesAsync(new[] { shindenId })).GetValueOrDefault(shindenId);
+
+        // names of the users that exist, asked for up to 100 at a time; otherwise the same rules as GetUserNameAsync
+        public Task<Dictionary<ulong, string>> GetUserNamesAsync(IEnumerable<ulong> shindenIds)
+            => _userNames.GetManyStaleAndRefreshAsync(shindenIds.Where(x => x != 0), FetchUserNamesAsync,
+                ShindenClient.UserModule.MaxNamesPerRequest, _time.Now());
+
+        private async Task<IReadOnlyDictionary<ulong, string>> FetchUserNamesAsync(IReadOnlyList<ulong> shindenIds)
         {
-            return _userNames.GetStaleAndRefreshAsync(shindenId, async () =>
-            {
-                var res = await _shClient.User.GetAsync(shindenId);
-                return res.IsSuccessStatusCode() ? res.Body.Name : null;
-            }, _time.Now());
+            var res = await _shClient.User.GetNamesAsync(shindenIds);
+            if (!res.IsSuccessStatusCode())
+                throw new Exception($"users by ids: {res.Code}");
+
+            return res.Body;
         }
 
         public string GetCachedUserName(ulong shindenId) => _userNames.Peek(shindenId);
@@ -316,29 +324,6 @@ namespace Sanakan.Services
             return UrlParsingError.InvalidUrl;
         }
 
-        public async Task<List<CharacterWithTitle>> GetTitlesForCharactersAsync(IEnumerable<IPersonSearch> characters)
-        {
-            // ograniczamy równoległość, aby nie zalać API Shindena
-            return await BoundedParallel.SelectAsync(characters, BoundedParallel.ShindenLookups, async ch =>
-            {
-                var entity = new CharacterWithTitle
-                {
-                    Character = ch,
-                    Title = string.Empty
-                };
-
-                var info = await GetCharacterInfoAsync(ch.Id).ConfigureAwait(false);
-                var relation = info?.Relations?.OrderBy(x => x.Id)?.FirstOrDefault();
-                if (relation != null)
-                {
-                    entity.Title = relation.Title ?? string.Empty;
-                    entity.TitleId = relation.TitleId;
-                }
-
-                return entity;
-            }).ConfigureAwait(false);
-        }
-
         private const int SearchPageLength = 4000;
 
         public static string SearchLink(string text, string url)
@@ -349,15 +334,15 @@ namespace Sanakan.Services
 
         public static string TitleSearchLine(IQuickSearch title) => SearchLink(title.Title, Url.GetTitleURL(title.Id));
 
-        public static string CharacterSearchLine(CharacterWithTitle character)
+        public static string CharacterSearchLine(IPersonSearch character)
         {
-            var line = SearchLink(character.Character.ToString(), Url.GetCharacterURL(character.Character.Id));
+            var line = SearchLink(character.ToString(), Url.GetCharacterURL(character.Id));
             if (string.IsNullOrWhiteSpace(character.Title))
                 return line;
 
-            var title = character.TitleId == 0
+            var title = character.TitleId is null or 0
                 ? Discord.Format.Sanitize(character.Title.Trim().TrimToLength(200))
-                : SearchLink(character.Title, Url.GetTitleURL(character.TitleId));
+                : SearchLink(character.Title, Url.GetTitleURL(character.TitleId.Value));
 
             return $"{line} ({title})";
         }

@@ -193,6 +193,12 @@ namespace Sanakan.ShindenCompat
             public async Task<Response<IUserInfo>> GetAsync(ulong id)
                 => Wrap(await _api.Users.InfoAsync(id).ConfigureAwait(false), x => x.ToModel());
 
+            public const int MaxNamesPerRequest = 100;
+
+            // users without an account are left out of the result
+            public async Task<Response<Dictionary<ulong, string>>> GetNamesAsync(IEnumerable<ulong> ids)
+                => Wrap(await _api.Users.ByIdsAsync(ids).ConfigureAwait(false), x => x.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Name));
+
             public async Task<Response<List<ICharacterInfoShort>>> GetFavCharactersAsync(ulong userId)
                 => Wrap(await _api.Users.FavouriteCharactersAsync(userId).ConfigureAwait(false), x => x.Select(c => c.ToModel()).ToList());
 

@@ -80,20 +80,9 @@ namespace Sanakan.Services.Cache
             if (entry != null && AnswersWithoutFetch(entry, now))
                 return entry.Value;
 
-            if (_fetchGate != null)
-                await _fetchGate.WaitAsync().ConfigureAwait(false);
-
             TValue value;
             try
             {
-                if (_fetchGate != null)
-                {
-                    // while waiting another fetch may have refreshed the key or found the source unreachable
-                    _entries.TryGetValue(key, out entry);
-                    if (entry != null && AnswersWithoutFetch(entry, now))
-                        return entry.Value;
-                }
-
                 value = await fetch().ConfigureAwait(false);
             }
             catch (Exception)
@@ -102,10 +91,6 @@ namespace Sanakan.Services.Cache
                 if (entry == null) throw;
 
                 return entry.Value;
-            }
-            finally
-            {
-                _fetchGate?.Release();
             }
 
             if (value == null)
@@ -124,24 +109,112 @@ namespace Sanakan.Services.Cache
             return value;
         }
 
-        // a stale value is returned at once and refreshed in the background, one refresh per key at a time;
-        // only a key never seen waits for the fetch
-        public Task<TValue> GetStaleAndRefreshAsync(TKey key, Func<Task<TValue>> fetch, DateTime now)
+        // stale values are returned at once and refreshed in the background, one refresh per key at a time;
+        // only keys never seen wait for the fetch. fetchMany gets at most batchSize keys, returns the values it found
+        // (a key left out has no value) and throws when the source is unreachable - rethrown only for keys never seen
+        public async Task<Dictionary<TKey, TValue>> GetManyStaleAndRefreshAsync(IEnumerable<TKey> keys,
+            Func<IReadOnlyList<TKey>, Task<IReadOnlyDictionary<TKey, TValue>>> fetchMany, int batchSize, DateTime now)
         {
             EnsureLoaded();
-            if (!_entries.TryGetValue(key, out var entry))
-                return GetAsync(key, fetch, now);
+            var found = new Dictionary<TKey, TValue>();
+            var missing = new List<TKey>();
+            var refresh = new List<TKey>();
+            foreach (var key in keys.Distinct())
+            {
+                if (!_entries.TryGetValue(key, out var entry))
+                {
+                    missing.Add(key);
+                    continue;
+                }
 
-            if (now - entry.UpdatedAt >= _maxAge && _refreshing.TryAdd(key, true))
+                found[key] = entry.Value;
+                if (!AnswersWithoutFetch(entry, now) && _refreshing.TryAdd(key, true))
+                    refresh.Add(key);
+            }
+
+            if (refresh.Count > 0)
             {
                 _ = Task.Run(async () =>
                 {
-                    try { await GetAsync(key, fetch, now).ConfigureAwait(false); }
+                    try
+                    {
+                        foreach (var batch in refresh.Chunk(batchSize))
+                            await FetchManyAsync(batch, fetchMany, now).ConfigureAwait(false);
+                    }
                     catch (Exception) { }
-                    finally { _refreshing.TryRemove(key, out _); }
+                    finally
+                    {
+                        foreach (var key in refresh)
+                            _refreshing.TryRemove(key, out _);
+                    }
                 });
             }
-            return Task.FromResult(entry.Value);
+
+            foreach (var batch in missing.Chunk(batchSize))
+            {
+                foreach (var pair in await FetchManyAsync(batch, fetchMany, now).ConfigureAwait(false))
+                    found[pair.Key] = pair.Value;
+            }
+            return found;
+        }
+
+        private async Task<Dictionary<TKey, TValue>> FetchManyAsync(TKey[] keys,
+            Func<IReadOnlyList<TKey>, Task<IReadOnlyDictionary<TKey, TValue>>> fetchMany, DateTime now)
+        {
+            var result = new Dictionary<TKey, TValue>();
+            if (_fetchGate != null)
+                await _fetchGate.WaitAsync().ConfigureAwait(false);
+
+            try
+            {
+                // while waiting another fetch may have refreshed some keys or found the source unreachable
+                var wanted = new List<TKey>();
+                foreach (var key in keys)
+                {
+                    if (_entries.TryGetValue(key, out var entry) && AnswersWithoutFetch(entry, now))
+                        result[key] = entry.Value;
+                    else
+                        wanted.Add(key);
+                }
+                if (wanted.Count == 0)
+                    return result;
+
+                IReadOnlyDictionary<TKey, TValue> values;
+                try
+                {
+                    values = await fetchMany(wanted).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    _failedAt = now;
+                    throw;
+                }
+
+                foreach (var key in wanted)
+                {
+                    if (values.TryGetValue(key, out var value) && value != null)
+                    {
+                        _entries[key] = new Entry { Value = value, UpdatedAt = now };
+                        result[key] = value;
+                        _dirty = true;
+                    }
+                    else if (_entries.TryGetValue(key, out var entry))
+                    {
+                        entry.FailedAt = now;
+                        result[key] = entry.Value;
+                    }
+                }
+            }
+            finally
+            {
+                _fetchGate?.Release();
+            }
+
+            Sweep(now);
+            if (_dirty && _file != null && now - _lastSave >= SaveEvery)
+                await SaveAsync(now).ConfigureAwait(false);
+
+            return result;
         }
 
         public async Task SaveAsync(DateTime now)
