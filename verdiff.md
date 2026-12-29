@@ -1,7 +1,11 @@
-# 1.5.2.9
+# 1.5.2.10
 
 Data: 2026-12-29
 
-- Naprawiono błąd, przez który wiadomości od bota, w tym prywatne powiadomienia o zmianach w ofertach wymiany, czasem nie docierały; bot ponawia teraz wysłanie, gdy się nie uda.
-- Dodano możliwość pobrania profilu gracza po jego koncie na Discordzie poza Discordem, także gdy gracz nie ma konta na Shindenie; profil pokazuje też połączone konto Shinden.
-- Naprawiono przenoszenie kart usuniętej postaci na nową: wpisy tej postaci na listach życzeń też przechodzą na nową postać, a liczba chętnych na kartach się zgadza.
+- Dodano możliwość pobrania nicku gracza z Shindena po jego koncie na Discordzie poza Discordem.
+- Przyspieszono wyszukiwanie postaci: tytuły serii przy wynikach pojawiają się od razu, bez czekania na sprawdzanie każdej postaci osobno.
+- Przyspieszono wczytywanie list kart i historii wymian poza Discordem, bo nicki wszystkich graczy z listy są teraz pobierane jednocześnie.
+
+## Techniczne
+
+- Bot wysyła do Shindena znacznie mniej zapytań o nicki graczy i nigdy nie wysyła ich zbyt wielu naraz, więc przy długich listach nie blokuje innych zapytań.
