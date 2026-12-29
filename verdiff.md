@@ -1,6 +1,6 @@
-# 1.5.2.8
+# 1.5.2.9
 
-Data: 2026-12-28
+Data: 2026-12-29
 
-- Dodano możliwość wyzwalania wielu kart naraz poleceniem wyzwól oraz poza Discordem; gdy którejś karty nie da się wyzwolić albo brakuje CT, żadna nie zostaje wyzwolona.
-- Dodano możliwość przeglądania sklepików z cenami bez logowania, np. na stronie.
+- Naprawiono błąd, przez który wiadomości od bota, w tym prywatne powiadomienia o zmianach w ofertach wymiany, czasem nie docierały; bot ponawia teraz wysłanie, gdy się nie uda.
+- Dodano możliwość pobrania profilu gracza po jego koncie na Discordzie poza Discordem, także gdy gracz nie ma konta na Shindenie; profil pokazuje też połączone konto Shinden.
