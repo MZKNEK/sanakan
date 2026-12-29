@@ -140,6 +140,65 @@ namespace Artifacts
             Assert.Equal($"300|stara 300|Seria C|{OldImage}", Describe(after[4]));
         }
 
+        private void AddWishes()
+        {
+            using var db = new DatabaseContext(_config);
+            var hidden = new User().Default(40, _time.Now());
+            hidden.GameDeck.WishlistIsPrivate = true;
+            db.Users.Add(hidden);
+            db.Wishes.AddRange(
+                new WishlistObject { GameDeckId = 20, Type = WishlistObjectType.Character, ObjectId = 200, ObjectName = "stara 200" },
+                new WishlistObject { GameDeckId = 20, Type = WishlistObjectType.Title, ObjectId = 200, ObjectName = "tytuł 200" },
+                new WishlistObject { GameDeckId = 30, Type = WishlistObjectType.Character, ObjectId = 200, ObjectName = "stara 200", Entry = WishlistEntryType.Persistent },
+                new WishlistObject { GameDeckId = 30, Type = WishlistObjectType.Character, ObjectId = 100, ObjectName = "stara 100" },
+                new WishlistObject { GameDeckId = 40, Type = WishlistObjectType.Character, ObjectId = 200, ObjectName = "stara 200" });
+            db.WishlistCountData.AddRange(
+                new Sanakan.Database.Models.Analytics.WishlistCount { Id = 200, Name = "stara 200", Count = 2, ACount = 2 },
+                new Sanakan.Database.Models.Analytics.WishlistCount { Id = 100, Name = "stara 100", Count = 1, ACount = 1 });
+            db.SaveChanges();
+        }
+
+        private List<string> Wishes()
+        {
+            using var db = new DatabaseContext(_config);
+            return db.Wishes.AsNoTracking().ToList().OrderBy(x => x.GameDeckId).ThenBy(x => x.Type)
+                .Select(x => $"{x.GameDeckId}|{x.Type}|{x.ObjectId}|{x.ObjectName}|{x.Entry}").ToList();
+        }
+
+        [Fact]
+        public async Task SyncFrom_MovesWishlistEntries_OneEntryPerPlayer_AndRecountsTheCards()
+        {
+            AddWishes();
+
+            Assert.Equal(200, (await _controller.SyncCharacterCardsAsync(100, from: 200)).StatusOf());
+
+            Assert.Equal(new[]
+            {
+                "20|Title|200|tytuł 200|Normal",
+                "20|Character|100|Nowa Postać|Normal",
+                "30|Character|100|stara 100|Persistent",
+                "40|Character|100|Nowa Postać|Normal",
+            }, Wishes());
+
+            using var db = new DatabaseContext(_config);
+            var counts = db.WishlistCountData.AsNoTracking().ToDictionary(x => x.Id);
+            // the private wishlist is not counted
+            Assert.Equal((2, 0), (counts[100].Count, counts[200].Count));
+            Assert.Equal("Nowa Postać", counts[100].Name);
+            Assert.All(Cards().Values.Where(x => x.Character == 100), x => Assert.Equal((2, counts[100].ACount), (x.WhoWantsCount, x.AWhoWantsCount)));
+        }
+
+        [Fact]
+        public async Task SyncWithoutFrom_LeavesTheWishlists()
+        {
+            AddWishes();
+            var before = Wishes();
+
+            await _controller.SyncCharacterCardsAsync(100);
+
+            Assert.Equal(before, Wishes());
+        }
+
         [Fact]
         public async Task CharacterWithoutPicture_ClearsTheImage()
         {

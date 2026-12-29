@@ -474,6 +474,41 @@ namespace Sanakan.Extensions
             return updated;
         }
 
+        // the nightly recount for the given characters only (name: for a count created now, null keeps the stored one); returns (Count, ACount)
+        public static async Task<Dictionary<ulong, (int Count, int ACount)>> RecountWishlistCharactersAsync(this Database.DatabaseContext context, DateTime now,
+            IReadOnlyDictionary<ulong, string> characters)
+        {
+            var ids = characters.Keys.ToList();
+            var decks = await context.GameDecks.AsQueryable().AsSplitQuery().AsNoTracking().Include(x => x.User)
+                .Include(x => x.Wishes.Where(w => w.Type == WishlistObjectType.Character && ids.Contains(w.ObjectId)))
+                .Where(x => !x.WishlistIsPrivate && x.Wishes.Any(w => w.Type == WishlistObjectType.Character && ids.Contains(w.ObjectId))).ToListAsync();
+            var stored = await context.WishlistCountData.AsQueryable().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
+
+            var result = new Dictionary<ulong, (int Count, int ACount)>();
+            foreach (var (id, name) in characters)
+            {
+                var wanting = decks.Where(x => x.Wishes.Any(w => w.ObjectId == id)).ToList();
+                var counts = (wanting.Count, wanting.Count(x => x.IsUserActive(now)));
+                result[id] = counts;
+
+                if (!stored.TryGetValue(id, out var ww))
+                {
+                    if (wanting.Count == 0)
+                        continue;
+
+                    ww = new Database.Models.Analytics.WishlistCount { Id = id, Name = name ?? wanting[0].Wishes.First(w => w.ObjectId == id).ObjectName };
+                    await context.WishlistCountData.AddAsync(ww);
+                }
+                else if (name != null)
+                {
+                    ww.Name = name;
+                }
+
+                (ww.Count, ww.ACount) = counts;
+            }
+            return result;
+        }
+
         public static async Task ChangeWishlistCountsAsync(this Database.DatabaseContext context, IEnumerable<WishlistObject> wishes, int by)
         {
             var characters = wishes.Where(x => x.AffectsWishlistCount()).ToList();

@@ -933,7 +933,7 @@ namespace Sanakan.Api.Controllers
         /// i nazwę; tytuł serii zostaje bez zmian
         /// </summary>
         /// <param name="id">id postaci z bazy shindena</param>
-        /// <param name="from">id usuniętej postaci, której karty przechodzą na postać {id} (0 - nic nie przenosimy)</param>
+        /// <param name="from">id usuniętej postaci, której karty i wpisy na listach życzeń przechodzą na postać {id} (0 - nic nie przenosimy)</param>
         /// <param name="overrides">opcjonalne dane podane ręcznie, mają pierwszeństwo przed danymi z Shindena; tytuł serii zmienia się tylko tak</param>
         /// <response code="400">from is the same as id</response>
         /// <response code="404">Character not found (and no data given by hand)</response>
@@ -1017,7 +1017,19 @@ namespace Sanakan.Api.Controllers
                         userRelease.Add(CacheTags.User(card.GameDeckId));
                     }
 
+                    if (from != 0)
+                        userRelease.AddRange(await MoveCharacterWishesAsync(db, from, id, name));
+
                     await db.SaveChangesAsync();
+
+                    if (from != 0)
+                    {
+                        // the moved cards still have the counts of the deleted character and the database trigger only fires on a changed count
+                        var counts = await db.RecountWishlistCharactersAsync(_time.Now(), new Dictionary<ulong, string> { [id] = name, [from] = null });
+                        foreach (var card in cards)
+                            (card.WhoWantsCount, card.AWhoWantsCount) = counts[id];
+                        await db.SaveChangesAsync();
+                    }
 
                     QueryCache.ExpireTag(userRelease.ToArray());
                 }
@@ -1027,6 +1039,32 @@ namespace Sanakan.Api.Controllers
                 return ApiResponses.QueueFull(Response);
 
             return "Started!".ToResponse(200);
+        }
+
+        // wishes for the deleted character go to the new one; a player who wished for both keeps one entry, persistent if either was
+        internal static async Task<List<string>> MoveCharacterWishesAsync(Database.DatabaseContext db, ulong from, ulong id, string name)
+        {
+            var wishes = await db.Wishes.AsQueryable().Where(x => x.Type == WishlistObjectType.Character && (x.ObjectId == from || x.ObjectId == id)).ToListAsync();
+            var kept = wishes.Where(x => x.ObjectId == id).GroupBy(x => x.GameDeckId).ToDictionary(x => x.Key, x => x.First());
+
+            var decks = new List<string>();
+            foreach (var wish in wishes.Where(x => x.ObjectId == from))
+            {
+                if (kept.TryGetValue(wish.GameDeckId, out var existing))
+                {
+                    if (wish.Entry == WishlistEntryType.Persistent)
+                        existing.Entry = WishlistEntryType.Persistent;
+                    db.Wishes.Remove(wish);
+                }
+                else
+                {
+                    wish.ObjectId = id;
+                    wish.ObjectName = name ?? wish.ObjectName;
+                    kept[wish.GameDeckId] = wish;
+                }
+                decks.Add(CacheTags.User(wish.GameDeckId));
+            }
+            return decks;
         }
 
         /// <summary>
