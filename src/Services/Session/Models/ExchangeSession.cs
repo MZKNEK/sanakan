@@ -175,7 +175,7 @@ namespace Sanakan.Services.Session.Models
                 var WIDStr = splitedCmd?[1];
                 if (string.IsNullOrEmpty(WIDStr))
                 {
-                    await context.Message.AddReactionAsync(ErrEmote);
+                    await context.Message.AddReactionWithRetryAsync(ErrEmote);
                     return;
                 }
 
@@ -196,7 +196,7 @@ namespace Sanakan.Services.Session.Models
                 {
                     await HandleAddAsync(thisPlayer, ids, context.Message, targetPlayer);
                 }
-                else await context.Message.AddReactionAsync(ErrEmote);
+                else await context.Message.AddReactionWithRetryAsync(ErrEmote);
                 RestartTimer();
             }
             else if (cmdType.Equals("tag") || cmdType.Equals("oznacz"))
@@ -204,12 +204,12 @@ namespace Sanakan.Services.Session.Models
                 var tag = splitedCmd?[1];
                 if (string.IsNullOrEmpty(tag) || tag.Contains(" "))
                 {
-                    await context.Message.AddReactionAsync(ErrEmote);
+                    await context.Message.AddReactionWithRetryAsync(ErrEmote);
                     return;
                 }
 
                 thisPlayer.Tag = tag;
-                await context.Message.AddReactionAsync(AcceptEmote);
+                await context.Message.AddReactionWithRetryAsync(AcceptEmote);
                 RestartTimer();
             }
         }
@@ -249,8 +249,8 @@ namespace Sanakan.Services.Session.Models
 
             player.Accepted = false;
 
-            if (added) await message.AddReactionAsync(InEmote);
-            if (error) await message.AddReactionAsync(ErrEmote);
+            if (added) await message.AddReactionWithRetryAsync(InEmote);
+            if (error) await message.AddReactionWithRetryAsync(ErrEmote);
 
             if (await Message.Channel.GetMessageAsync(Message.Id) is IUserMessage msg)
             {
@@ -267,7 +267,7 @@ namespace Sanakan.Services.Session.Models
             var card = player.Cards.FirstOrDefault(x => x.Id == wid);
             if (card is null)
             {
-                await message.AddReactionAsync(ErrEmote);
+                await message.AddReactionWithRetryAsync(ErrEmote);
                 return;
             }
 
@@ -277,7 +277,7 @@ namespace Sanakan.Services.Session.Models
             player.Accepted = false;
             player.Cards.Remove(card);
 
-            await message.AddReactionAsync(OutEmote);
+            await message.AddReactionWithRetryAsync(OutEmote);
 
             if (await Message.Channel.GetMessageAsync(Message.Id) is IUserMessage msg)
             {

@@ -405,7 +405,7 @@ namespace Sanakan.Services
         {
             try
             {
-                var dm = await user.CreateDMChannelAsync();
+                var dm = await user.CreateDMChannelWithRetryAsync();
                 if (dm != null)
                 {
                     var embed = new EmbedBuilder
@@ -417,7 +417,7 @@ namespace Sanakan.Services
                     }
                     .AddField("Powód", PenaltyFormat.Quote(PenaltyFormat.Reason(reason)).TrimToLength(1000));
 
-                    await dm.SendMessageAsync("", embed: embed.Build());
+                    await dm.SendMessageWithRetryAsync("", embed: embed.Build());
                     await dm.CloseAsync();
                 }
             }
@@ -458,11 +458,11 @@ namespace Sanakan.Services
             .AddField("Koniec", $"{PenaltyFormat.Timestamp(end, 'f')}\n{PenaltyFormat.Timestamp(end, 'R')}", true);
 
             if (channel != null)
-                await channel.SendMessageAsync("", embed: embed.Build());
+                await channel.SendMessageWithRetryAsync("", embed: embed.Build());
 
             try
             {
-                var dm = await user.CreateDMChannelAsync();
+                var dm = await user.CreateDMChannelWithRetryAsync();
                 if (dm != null)
                 {
                     var dmEmbed = new EmbedBuilder
@@ -475,7 +475,7 @@ namespace Sanakan.Services
                     .AddField("Powód", PenaltyFormat.Quote(reason).TrimToLength(1000))
                     .AddField("Koniec", $"{PenaltyFormat.Timestamp(end, 'f')} ({PenaltyFormat.Timestamp(end, 'R')})");
 
-                    await dm.SendMessageAsync("", embed: dmEmbed.Build());
+                    await dm.SendMessageWithRetryAsync("", embed: dmEmbed.Build());
                     await dm.CloseAsync();
                 }
             }
@@ -723,7 +723,7 @@ namespace Sanakan.Services
 
             try
             {
-                await channel.SendMessageAsync("", embed: embed.Build());
+                await channel.SendMessageWithRetryAsync("", embed: embed.Build());
             }
             catch (Exception ex)
             {

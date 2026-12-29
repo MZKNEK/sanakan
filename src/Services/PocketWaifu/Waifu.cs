@@ -1832,7 +1832,7 @@ namespace Sanakan.Services.PocketWaifu
             {
                 try
                 {
-                    var fs = await trashCh.SendFileAsync(uri);
+                    var fs = await trashCh.SendFileWithRetryAsync(uri);
                     url = fs.Attachments.First().Url;
                 }
                 catch (Exception ex)
@@ -2393,7 +2393,7 @@ namespace Sanakan.Services.PocketWaifu
                 {
                     using (var stream = pokeImage.ToWebpStream())
                     {
-                        var msg = await trashChannel.SendFileAsync(stream, $"poke.webp");
+                        var msg = await trashChannel.SendFileWithRetryAsync(stream, $"poke.webp");
                         return msg.Attachments.First().Url;
                     }
                 }
@@ -2403,7 +2403,7 @@ namespace Sanakan.Services.PocketWaifu
         public async Task<string> GetSafariViewAsync(SafariImage info, ITextChannel trashChannel)
         {
             string uri = info != null ? info.Uri(SafariImage.Type.Mystery) : SafariImage.DefaultUri(SafariImage.Type.Mystery);
-            var msg = await trashChannel.SendFileAsync(uri);
+            var msg = await trashChannel.SendFileWithRetryAsync(uri);
             return msg.Attachments.First().Url;
         }
 
@@ -2415,7 +2415,7 @@ namespace Sanakan.Services.PocketWaifu
             {
                 try
                 {
-                    var fs = await trashCh.SendFileAsync(uri);
+                    var fs = await trashCh.SendFileWithRetryAsync(uri);
                     url = fs.Attachments.First().Url;
                 }
                 catch (Exception ex)

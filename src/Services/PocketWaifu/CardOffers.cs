@@ -460,7 +460,7 @@ namespace Sanakan.Services.PocketWaifu
 
             try
             {
-                return await client.Rest.GetUserAsync(id);
+                return await DiscordRetry.RunAsync(() => client.Rest.GetUserAsync(id));
             }
             catch (Exception)
             {
@@ -476,8 +476,7 @@ namespace Sanakan.Services.PocketWaifu
 
             try
             {
-                var dm = await user.CreateDMChannelAsync();
-                await dm.SendMessageAsync("", embed: embed);
+                await user.SendDMWithRetryAsync(embed: embed);
                 return true;
             }
             catch (Exception)

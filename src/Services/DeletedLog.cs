@@ -141,7 +141,7 @@ namespace Sanakan.Services
                 var ch = guild.GetTextChannel(config.LogChannel);
                 if (ch == null) return;
 
-                await ch.SendMessageAsync("", embed: BuildVoiceMessage(user, action, oldChannel?.Id, newChannel?.Id));
+                await ch.SendMessageWithRetryAsync("", embed: BuildVoiceMessage(user, action, oldChannel?.Id, newChannel?.Id));
             }
         }
 
@@ -197,7 +197,7 @@ namespace Sanakan.Services
                 var ch = channel.Guild.GetTextChannel(config.LogChannel);
                 if (ch == null) return;
 
-                await ch.SendMessageAsync("", embed: BuildMessage(oldMessage, newMessage, DateTimeOffset.Now));
+                await ch.SendMessageWithRetryAsync("", embed: BuildMessage(oldMessage, newMessage, DateTimeOffset.Now));
             }
         }
 

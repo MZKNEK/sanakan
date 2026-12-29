@@ -87,7 +87,7 @@ namespace Sanakan.Services
                     .AddField("Użytkownik", PenaltyFormat.User(user), true)
                     .AddField("Czas", "na stałe", true);
 
-                    await notifCh.SendMessageAsync("", embed: embed.Build());
+                    await notifCh.SendMessageWithRetryAsync("", embed: embed.Build());
                     return;
                 }
 
@@ -101,7 +101,7 @@ namespace Sanakan.Services
                     ? "Poleciał, szczegółów raczej brak."
                     : $"Poleciał. Powód: {banReason}";
 
-                await notifCh.SendMessageAsync("", embed: banMessage.ToEmbedMessage(EMType.Error).WithUser(user, true).Build());
+                await notifCh.SendMessageWithRetryAsync("", embed: banMessage.ToEmbedMessage(EMType.Error).WithUser(user, true).Build());
             }
         }
 
@@ -158,8 +158,8 @@ namespace Sanakan.Services
 
                 try
                 {
-                    var pw = await user.CreateDMChannelAsync();
-                    await pw.SendMessageAsync(ReplaceTags(user, config.WelcomeMessagePW));
+                    var pw = await user.CreateDMChannelWithRetryAsync();
+                    await pw.SendMessageWithRetryAsync(ReplaceTags(user, config.WelcomeMessagePW));
                     await pw.CloseAsync();
                 }
                 catch (Discord.Net.HttpException ex) when ((int?)ex.DiscordCode is 50007 or 50278)
@@ -308,7 +308,7 @@ namespace Sanakan.Services
 
             try
             {
-                await channel.SendMessageAsync("", embed: DeletedLog.BuildMemberMessage(user, joined, new DateTimeOffset(_time.Now())));
+                await channel.SendMessageWithRetryAsync("", embed: DeletedLog.BuildMemberMessage(user, joined, new DateTimeOffset(_time.Now())));
             }
             catch (Exception ex)
             {

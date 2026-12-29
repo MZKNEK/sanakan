@@ -5,6 +5,7 @@ using Discord.Net;
 using Discord.Rest;
 using Microsoft.Extensions.Logging;
 using Sanakan.Config;
+using Sanakan.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -267,7 +268,7 @@ namespace Sanakan.Services
 
             var options = new RequestOptions { CancelToken = token };
             foreach (var msg in messages)
-                await channel.SendMessageAsync(msg, allowedMentions: AllowedMentions.None, options: options).ConfigureAwait(false);
+                await channel.SendMessageWithRetryAsync(msg, allowedMentions: AllowedMentions.None, options: options).ConfigureAwait(false);
 
             // also checked without new logs, so a ping held back during an error flood still goes out later
             await PingAboutErrorsAsync(channel, options).ConfigureAwait(false);
@@ -281,7 +282,7 @@ namespace Sanakan.Services
                 return;
 
             var mentions = new AllowedMentions { RoleIds = new List<ulong> { roleId } };
-            await channel.SendMessageAsync(ErrorPingText(roleId, errors, flood), allowedMentions: mentions, options: options).ConfigureAwait(false);
+            await channel.SendMessageWithRetryAsync(ErrorPingText(roleId, errors, flood), allowedMentions: mentions, options: options).ConfigureAwait(false);
         }
 
         public static string ErrorPingText(ulong roleId, int errors, bool flood)

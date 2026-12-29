@@ -400,14 +400,14 @@ namespace Sanakan.Services
             var res = await QuickSearchAsync(title, type);
             if (!res.Item1)
             {
-                await context.Channel.SendMessageAsync("", false, GetResponseFromSearchCode(res.Item2).ToEmbedMessage(EMType.Error).Build());
+                await context.Channel.SendMessageWithRetryAsync("", false, GetResponseFromSearchCode(res.Item2).ToEmbedMessage(EMType.Error).Build());
                 return;
             }
 
             var list = res.Item3;
             if (list == null || list.Count < 1)
             {
-                await context.Channel.SendMessageAsync("", false, GetResponseFromSearchCode(HttpStatusCode.NotFound).ToEmbedMessage(EMType.Error).Build());
+                await context.Channel.SendMessageWithRetryAsync("", false, GetResponseFromSearchCode(HttpStatusCode.NotFound).ToEmbedMessage(EMType.Error).Build());
                 return;
             }
 
@@ -425,9 +425,9 @@ namespace Sanakan.Services
 
         public async Task SendSearchResponseAsync(SocketCommandContext context, Discord.Embed[] toSend, SearchSession session)
         {
-            var msg = new List<Discord.Rest.RestUserMessage>();
+            var msg = new List<Discord.IUserMessage>();
             foreach (var embed in toSend)
-                msg.Add(await context.Channel.SendMessageAsync("", false, embed));
+                msg.Add(await context.Channel.SendMessageWithRetryAsync("", false, embed));
 
             session.Messages = msg.ToArray();
             await _session.TryAddSession(session);

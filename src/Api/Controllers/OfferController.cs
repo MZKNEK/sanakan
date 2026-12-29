@@ -369,7 +369,7 @@ namespace Sanakan.Api.Controllers
 
             try
             {
-                await channel.SendMessageAsync("", embed: embed);
+                await channel.SendMessageWithRetryAsync("", embed: embed);
             }
             catch (Exception) { }
         }

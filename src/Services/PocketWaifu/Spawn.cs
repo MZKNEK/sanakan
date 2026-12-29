@@ -272,8 +272,8 @@ namespace Sanakan.Services.PocketWaifu
                             Description = $"Na [polowaniu]({msg.GetJumpUrl()}) zdobyłeś: {newCard.ToHeartWishlist(isOnUserWishlist)}{newCard.GetString(false, false, true)}"
                         };
 
-                        var priv = await winner.CreateDMChannelAsync();
-                        if (priv != null) await priv.SendMessageAsync("", false, privEmb.Build());
+                        var priv = await winner.CreateDMChannelWithRetryAsync();
+                        if (priv != null) await priv.SendMessageWithRetryAsync("", false, privEmb.Build());
                     }
                     catch (Exception ex) when (global::Sanakan.Services.Helper.IsDmClosed(ex))
                     {
@@ -311,9 +311,9 @@ namespace Sanakan.Services.PocketWaifu
                 ImageUrl = await _waifu.GetSafariViewAsync(pokeImage, trashChannel)
             };
 
-            var msg = await spawnChannel.SendMessageAsync(mention, embed: embed.Build());
+            var msg = await spawnChannel.SendMessageWithRetryAsync(mention, embed: embed.Build());
             RunSafari(embed, msg, newCard, pokeImage, character.CharInfo, trashChannel);
-            await msg.AddReactionAsync(ClaimEmote);
+            await msg.AddReactionWithRetryAsync(ClaimEmote);
         }
 
         // Atomowo dolicza długość wiadomości i sprawdza próg pakietu. Przy przekroczeniu
@@ -348,7 +348,7 @@ namespace Sanakan.Services.PocketWaifu
 
                     if (!await TryGrantActivityPacketAsync(db, user.Id, _time, pLimit)) return;
 
-                    FireAndForget("Spawn: pakiet", () => channel.SendMessageAsync("", embed: $"{user.Mention} otrzymał pakiet losowych kart.".ToEmbedMessage(EMType.Bot).Build()));
+                    FireAndForget("Spawn: pakiet", () => channel.SendMessageWithRetryAsync("", embed: $"{user.Mention} otrzymał pakiet losowych kart.".ToEmbedMessage(EMType.Bot).Build()));
                 }
             }), user.Id, reason: "auto:pakiet za aktywność");
 

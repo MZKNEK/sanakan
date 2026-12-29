@@ -199,14 +199,14 @@ namespace Sanakan.Services.Supervisor
                         channels.Add(message.Channel.Id);
                     }
 
-                    await message.Channel.SendMessageAsync("", embed: SupervisionStatus(true, true));
+                    await message.Channel.SendMessageWithRetryAsync("", embed: SupervisionStatus(true, true));
                     return true;
                 }
 
                 var isTemporary = await IsTemporarySupervisionActiveAsync(user.Guild.Id, message.Channel.Id);
                 var isActive = !isBlacklisted && (isTemporary ||
                     (gConfig.Supervision && !gConfig.ChannelsWithoutSupervision.Any(x => x.Channel == message.Channel.Id)));
-                await message.Channel.SendMessageAsync("", embed: SupervisionStatus(isActive, false));
+                await message.Channel.SendMessageWithRetryAsync("", embed: SupervisionStatus(isActive, false));
                 return true;
             }
         }
@@ -289,7 +289,7 @@ namespace Sanakan.Services.Supervisor
                             ? $"{user.Mention} opuszcza nas na chwilę."
                             : $"{user.Mention} opuszcza nas na zawsze.";
 
-                        await message.Channel.SendMessageAsync("", embed: farewell.ToEmbedMessage(EMType.Bot)
+                        await message.Channel.SendMessageWithRetryAsync("", embed: farewell.ToEmbedMessage(EMType.Bot)
                             .WithImageUrl(Fun.GetRandomMuteReactionGif()).Build());
                     }
                     catch (Exception ex)
@@ -411,13 +411,13 @@ namespace Sanakan.Services.Supervisor
         private async Task MakeActionAsync(Action action, SocketGuildUser user, SocketUserMessage message, SocketRole userRole, SocketRole muteRole, ITextChannel notifChannel, bool sendImageScamWarning, string penaltyReason)
         {
             if (sendImageScamWarning)
-                await message.Channel.SendMessageAsync("",
+                await message.Channel.SendMessageWithRetryAsync("",
                     embed: $"{user.Mention} wysyłanie samych obrazków traktujemy jako scam. Zachowaj ostrożność.".ToEmbedMessage(EMType.Bot).Build());
 
             switch (action)
             {
                 case Action.Warn:
-                    await message.Channel.SendMessageAsync("",
+                    await message.Channel.SendMessageWithRetryAsync("",
                         embed: $"⚠️ {user.Mention} zwolnij, jeszcze trochę i dostaniesz wyciszenie za spam.".ToEmbedMessage()
                             .WithColor(PenaltyFormat.WarningColor).Build());
                     break;
@@ -425,7 +425,7 @@ namespace Sanakan.Services.Supervisor
                 case Action.Mute:
                     if (IsDebugBuild())
                     {
-                        await message.Channel.SendMessageAsync($"{user.Mention} No i właśnie dostałeś muta.");
+                        await message.Channel.SendMessageWithRetryAsync($"{user.Mention} No i właśnie dostałeś muta.");
                     }
                     else if (muteRole != null)
                     {
@@ -442,7 +442,7 @@ namespace Sanakan.Services.Supervisor
 
                 case Action.Ban:
                     if (IsDebugBuild())
-                        await message.Channel.SendMessageAsync($"{user.Mention} No i właśnie dostałeś bana.");
+                        await message.Channel.SendMessageWithRetryAsync($"{user.Mention} No i właśnie dostałeś bana.");
                     else
                         await user.Guild.AddBanAsync(user, 1, penaltyReason);
                     break;

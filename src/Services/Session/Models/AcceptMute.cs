@@ -36,7 +36,7 @@ namespace Sanakan.Services.Session.Models
                 var info = await Moderation.MuteUserAsync(User, MuteRole, null, UserRole, mdb, (Fun.GetRandomValue(365) * 24) + 24, "Chciał to dostał :)");
                 await Moderation.NotifyAboutPenaltyAsync(User, NotifChannel, info, "Sanakan");
 
-                await Message.Channel.SendMessageAsync("", embed: $"{User.Mention} został wyciszony.".ToEmbedMessage(EMType.Success)
+                await Message.Channel.SendMessageWithRetryAsync("", embed: $"{User.Mention} został wyciszony.".ToEmbedMessage(EMType.Success)
                     .WithImageUrl(Services.Fun.GetRandomMuteReactionGif()).Build());
             }
             return true;

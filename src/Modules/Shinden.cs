@@ -51,10 +51,10 @@ namespace Sanakan.Modules
 
                     try
                     {
-                        var dm = await Context.User.CreateDMChannelAsync();
+                        var dm = await Context.User.CreateDMChannelWithRetryAsync();
                         foreach (var ep in episodes)
                         {
-                            await dm.SendMessageAsync("", false, ep.ToEmbed());
+                            await dm.SendMessageWithRetryAsync("", false, ep.ToEmbed());
                             await Task.Delay(500);
                         }
                         await dm.CloseAsync();
@@ -241,7 +241,7 @@ namespace Sanakan.Modules
                     }
 
                     stream.Position = 0;
-                    await Context.Channel.SendFileAsync(stream, fileName, components: link);
+                    await Context.Channel.SendFileWithRetryAsync(stream, fileName, components: link);
                 }
             }
         }

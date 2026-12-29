@@ -92,10 +92,10 @@ namespace Sanakan.Modules
 
             try
             {
-                var dm = await Context.User.CreateDMChannelAsync();
+                var dm = await Context.User.CreateDMChannelWithRetryAsync();
                 foreach (var page in pages)
                 {
-                    await dm.SendMessageAsync("", embed: page);
+                    await dm.SendMessageWithRetryAsync("", embed: page);
                     await Task.Delay(TimeSpan.FromSeconds(2));
                 }
                 await SafeReplyAsync("", embed: $"{Context.User.Mention} lista poszła na PW!".ToEmbedMessage(EMType.Success).Build());
@@ -180,8 +180,8 @@ namespace Sanakan.Modules
                 IUserMessage msg;
                 try
                 {
-                    var dm = await Context.User.CreateDMChannelAsync();
-                    msg = await dm.SendMessageAsync("", embed: session.BuildPage(0));
+                    var dm = await Context.User.CreateDMChannelWithRetryAsync();
+                    msg = await dm.SendMessageWithRetryAsync("", embed: session.BuildPage(0));
                 }
                 catch (Exception ex)
                 {

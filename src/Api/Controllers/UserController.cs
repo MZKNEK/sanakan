@@ -333,7 +333,7 @@ namespace Sanakan.Api.Controllers
 
                             try
                             {
-                                await channel.SendMessageAsync("", embed: ($"Potencjalne multikonto:\nDID: {id.DiscordUserId} <@{id.DiscordUserId}>\nSID: {id.ShindenUserId}\n"
+                                await channel.SendMessageWithRetryAsync("", embed: ($"Potencjalne multikonto:\nDID: {id.DiscordUserId} <@{id.DiscordUserId}>\nSID: {id.ShindenUserId}\n"
                                     + $"\noDID: {string.Join(",", oldUsers.Select(x => $"{x.Id} <@{x.Id}>"))}").TrimToLength().ToEmbedMessage(EMType.Error).Build());
                             }
                             catch (Exception ex)

@@ -11,9 +11,6 @@ namespace Sanakan.Services.Commands
 {
     public abstract class SanakanModuleBase<T> : ModuleBase<T> where T : class, ICommandContext
     {
-        private const int MAX_SNED_ATTEMPTS = 3;
-        private const int DELAY_MS = 75;
-
         public IConfig Config { get; set; }
         public ILogger Logger { get; set; }
 
@@ -32,25 +29,15 @@ namespace Sanakan.Services.Commands
             if (_command != null && embed?.Color == EMType.Error.Color())
                 GameTelemetry.Default.ErrorReply(Context.User.Id, _command, embed.Description ?? embed.Title);
 
-            IUserMessage msg = null;
-            Exception last = null;
-            for (int i = 0; i < MAX_SNED_ATTEMPTS; i++)
+            try
             {
-                try
-                {
-                    msg = await ReplyAsync(message, isTTS, embed, options, allowedMentions, messageReference, components, stickers, embeds, flags);
-                    if (msg != null)
-                        return msg;
-                }
-                catch (Exception ex)
-                {
-                    last = ex;
-                }
-                await Task.Delay(DELAY_MS);
+                return await DiscordRetry.RunAsync(() => ReplyAsync(message, isTTS, embed, options, allowedMentions, messageReference, components, stickers, embeds, flags));
             }
-            if (last != null)
-                Logger?.LogError($"Cmd: reply failed: {last.Message}");
-            return msg;
+            catch (Exception ex)
+            {
+                Logger?.LogError($"Cmd: reply failed: {ex.Message}");
+                return null;
+            }
         }
 
         public Task<IUserMessage> SafeReplyWithTextFileAsync(Embed embed, string fileName, string fileContent)
@@ -58,45 +45,29 @@ namespace Sanakan.Services.Commands
 
         public async Task<IUserMessage> SafeSendTextFileAsync(IMessageChannel channel, string fileName, string fileContent, Embed embed = null)
         {
-            Exception last = null;
-            for (int i = 0; i < MAX_SNED_ATTEMPTS; i++)
+            try
             {
-                try
-                {
-                    using var stream = new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(fileContent));
-                    var msg = await channel.SendFileAsync(stream, fileName, embed: embed);
-                    if (msg != null)
-                        return msg;
-                }
-                catch (Exception ex)
-                {
-                    last = ex;
-                }
-                await Task.Delay(DELAY_MS);
+                return await channel.SendFileWithRetryAsync(new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(fileContent)), fileName, embed: embed);
             }
-            if (last != null)
-                Logger?.LogError($"Cmd: reply with file failed: {last.Message}");
-            return null;
+            catch (Exception ex)
+            {
+                Logger?.LogError($"Cmd: reply with file failed: {ex.Message}");
+                return null;
+            }
         }
 
         public async Task<bool> SafeAddReactionToMsg(IUserMessage msg, IEmote emote)
         {
-            Exception last = null;
-            for (int i = 0; i < MAX_SNED_ATTEMPTS; i++)
+            try
             {
-                try
-                {
-                    await msg.AddReactionAsync(emote);
-                    return true;
-                }
-                catch (Exception ex)
-                {
-                    last = ex;
-                }
-                await Task.Delay(DELAY_MS);
+                await msg.AddReactionWithRetryAsync(emote);
+                return true;
             }
-            Logger?.LogError($"Cmd: add reaction failed: {last?.Message}");
-            return false;
+            catch (Exception ex)
+            {
+                Logger?.LogError($"Cmd: add reaction failed: {ex.Message}");
+                return false;
+            }
         }
 
         // sends an image generated earlier with a note about its age, false when there is none
@@ -107,7 +78,7 @@ namespace Sanakan.Services.Commands
 
             try
             {
-                await Context.Channel.SendFileAsync(path, note(System.IO.File.GetLastWriteTime(path)), components: components);
+                await Context.Channel.SendFileWithRetryAsync(path, note(System.IO.File.GetLastWriteTime(path)), components: components);
                 return true;
             }
             catch (Exception ex)

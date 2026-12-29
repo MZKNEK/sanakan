@@ -124,7 +124,7 @@ namespace Sanakan.Services.Commands
                             if (!await _executor.TryAdd(res.Command, TimeSpan.FromSeconds(1)))
                             {
                                 MinuteStats.RejectedCommands.Add(false);
-                                await context.Channel.SendMessageAsync("", embed: string.Format(CommandErrors.Busy, context.User.Mention)
+                                await context.Channel.SendMessageWithRetryAsync("", embed: string.Format(CommandErrors.Busy, context.User.Mention)
                                     .ToEmbedMessage().WithColor(CommandErrors.BusyColor).Build());
                             }
                             break;
@@ -144,21 +144,21 @@ namespace Sanakan.Services.Commands
                     break;
 
                 case CommandError.MultipleMatches:
-                    await context.Channel.SendMessageAsync("", embed: "Dopasowano wielu użytkowników!".ToEmbedMessage(EMType.Error).Build());
+                    await context.Channel.SendMessageWithRetryAsync("", embed: "Dopasowano wielu użytkowników!".ToEmbedMessage(EMType.Error).Build());
                     break;
 
                 case CommandError.ParseFailed:
                 case CommandError.ObjectNotFound:
                     var parameter = result is ParseResult parse ? parse.ErrorParameter : null;
                     var reason = CommandErrors.Translate(result.ErrorReason, parameter?.Type, parameter?.Summary);
-                    await context.Channel.SendMessageAsync("", embed: $"{context.User.Mention} {reason}".ToEmbedMessage()
+                    await context.Channel.SendMessageWithRetryAsync("", embed: $"{context.User.Mention} {reason}".ToEmbedMessage()
                         .WithColor(CommandErrors.ErrorColor).Build());
                     break;
                 case CommandError.BadArgCount:
                     var cmd = _cmd.Search(context, argPos);
                     if (cmd.Commands.Count > 0)
                     {
-                        await context.Channel.SendMessageAsync("", embed: _helper.GetCommandInfo(cmd.Commands.First().Command, prefix));
+                        await context.Channel.SendMessageWithRetryAsync("", embed: _helper.GetCommandInfo(cmd.Commands.First().Command, prefix));
                     }
                     break;
 
@@ -170,9 +170,9 @@ namespace Sanakan.Services.Commands
                         if (splited.Length > 3) emb.WithDescription(splited[3]).WithImageUrl(splited[2]);
                         else emb.WithImageUrl(result.ErrorReason.Remove(0, 7));
 
-                        await context.Channel.SendMessageAsync("", embed: emb.Build());
+                        await context.Channel.SendMessageWithRetryAsync("", embed: emb.Build());
                     }
-                    else await context.Channel.SendMessageAsync("", embed: result.ErrorReason.ToEmbedMessage(EMType.Error).Build());
+                    else await context.Channel.SendMessageWithRetryAsync("", embed: result.ErrorReason.ToEmbedMessage(EMType.Error).Build());
                     break;
 
                 default:

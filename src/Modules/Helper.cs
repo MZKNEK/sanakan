@@ -485,7 +485,7 @@ namespace Sanakan.Modules
                 await SafeReplyAsync("", embed: "Wysłano zgłoszenie.".ToEmbedMessage(EMType.Success).Build());
 
                 string userName = $"{Context.User.Username} ({Context.User.Id})";
-                var sendMsg = await raportCh.SendMessageAsync("", embed: "prep".ToEmbedMessage().Build());
+                var sendMsg = await raportCh.SendMessageWithRetryAsync("", embed: "prep".ToEmbedMessage().Build());
 
                 try
                 {

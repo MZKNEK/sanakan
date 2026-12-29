@@ -81,7 +81,7 @@ namespace Sanakan.Services
             {
                 using (var badgeStream = badge.ToWebpStream())
                 {
-                    await channel.SendFileAsync(badgeStream, $"{user.Id}.webp");
+                    await channel.SendFileWithRetryAsync(badgeStream, $"{user.Id}.webp");
                 }
             }
         }

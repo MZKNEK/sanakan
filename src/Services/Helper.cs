@@ -445,16 +445,16 @@ namespace Sanakan.Services
             IDMChannel dm;
             try
             {
-                dm = await user.CreateDMChannelAsync();
+                dm = await user.CreateDMChannelWithRetryAsync();
                 if (tldr || pages.Count >= 30)
                 {
                     using var stream = GenerateStreamFromString(string.Join("\n", pages.Select(x => x.Description)));
-                    await dm.SendFileAsync(stream, "tldr.txt");
+                    await dm.SendFileWithRetryAsync(stream, "tldr.txt");
                     return ExecutionResult.FromSuccess("lista poszła na PW!");
                 }
 
                 if (pages.Count > 0)
-                    await dm.SendMessageAsync("", embed: pages[0]);
+                    await dm.SendMessageWithRetryAsync("", embed: pages[0]);
             }
             catch (Exception ex)
             {
@@ -475,7 +475,7 @@ namespace Sanakan.Services
                 foreach (var emb in pages.Skip(1))
                 {
                     await Wait(delay);
-                    await dm.SendMessageAsync("", embed: emb);
+                    await dm.SendMessageWithRetryAsync("", embed: emb);
                     sent++;
                 }
             }
@@ -505,10 +505,10 @@ namespace Sanakan.Services
         {
             try
             {
-                var dm = await user.CreateDMChannelAsync();
+                var dm = await user.CreateDMChannelWithRetryAsync();
                 using (var stream = GenerateStreamFromString(string.Join("\n", things)))
                 {
-                    await dm.SendFileAsync(stream, "tldr.txt");
+                    await dm.SendFileWithRetryAsync(stream, "tldr.txt");
                 }
                 return ExecutionResult.FromSuccess("poszło na PW!");
             }

@@ -74,7 +74,7 @@ namespace Sanakan.Services
                     try
                     {
                         await Task.Delay(TimeSpan.FromSeconds(Fun.GetRandomValue(1, 4)));
-                        await message.AddReactionAsync(emote);
+                        await message.AddReactionWithRetryAsync(emote);
                     }
                     catch (Exception)
                     {

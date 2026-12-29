@@ -1658,7 +1658,7 @@ namespace Sanakan.Modules
                 }
 
                 await SafeAddReactionToMsg(Context.Message, new Emoji("👌"));
-                await todoChannel.SendMessageAsync("", embed: _moderation.BuildTodo(message, Context.User as SocketGuildUser, guild.Id, DateTimeOffset.Now));
+                await todoChannel.SendMessageWithRetryAsync("", embed: _moderation.BuildTodo(message, Context.User as SocketGuildUser, guild.Id, DateTimeOffset.Now));
             }
         }
 
@@ -1682,7 +1682,7 @@ namespace Sanakan.Modules
             }
 
             await SafeAddReactionToMsg(Context.Message, new Emoji("👌"));
-            await channel2Send.SendMessageAsync("", embed: _moderation.BuildQuote(message, Context.User as SocketGuildUser));
+            await channel2Send.SendMessageWithRetryAsync("", embed: _moderation.BuildQuote(message, Context.User as SocketGuildUser));
         }
 
         [Command("tchaos")]
@@ -1846,7 +1846,7 @@ namespace Sanakan.Modules
             var time = _time.Now().AddMinutes(duration);
             var msg = await SafeReplyAsync("", embed: $"Zareaguj {emote}, aby wziąć udział. Koniec {time.ToRemTime()}.".ToEmbedMessage(EMType.Bot).WithTitle("🎰 Loteria").Build());
 
-            await msg.AddReactionAsync(emote);
+            await msg.AddReactionWithRetryAsync(emote);
             await Task.Delay(TimeSpan.FromMinutes(duration));
             await msg.RemoveReactionAsync(emote, Context.Client.CurrentUser);
 

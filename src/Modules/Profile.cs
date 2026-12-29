@@ -299,11 +299,11 @@ namespace Sanakan.Modules
                     image.SaveToPath(profileUri);
                     try
                     {
-                        await Context.Channel.SendFileAsync(profileUri);
+                        await Context.Channel.SendFileWithRetryAsync(profileUri);
                     }
                     catch(Exception)
                     {
-                        await Context.Channel.SendMessageAsync(Api.Models.CardFinalView.GetProfileUrl(dataUser.Id));
+                        await Context.Channel.SendMessageWithRetryAsync(Api.Models.CardFinalView.GetProfileUrl(dataUser.Id));
                     }
                 }
             }
@@ -556,7 +556,7 @@ namespace Sanakan.Modules
             {
                 using (var img = _profile.GetColorList(currency))
                 {
-                    await Context.Channel.SendFileAsync(img, "list.png");
+                    await Context.Channel.SendFileWithRetryAsync(img, "list.png");
                     return;
                 }
             }

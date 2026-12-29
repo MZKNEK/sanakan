@@ -325,7 +325,7 @@ namespace Sanakan.Modules
             }
 
             using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", absent)));
-            await Context.Channel.SendFileAsync(stream, "nieobecni.txt", embed: summary.ToEmbedMessage(EMType.Info).Build());
+            await Context.Channel.SendFileWithRetryAsync(stream, "nieobecni.txt", embed: summary.ToEmbedMessage(EMType.Info).Build());
         }
 
         [Command("nieobecni usuń", RunMode = RunMode.Async), RequireDev]
@@ -446,7 +446,7 @@ namespace Sanakan.Modules
             try
             {
                 var msg2r = await Context.Client.GetGuild(gId).GetTextChannel(chId).GetMessageAsync(msgId);
-                if (msg2r is IUserMessage umsg) await umsg.ReplyAsync(msg);
+                if (msg2r is IUserMessage umsg) await DiscordRetry.RunAsync(() => umsg.ReplyAsync(msg));
             }
             catch (Exception ex)
             {
@@ -461,7 +461,7 @@ namespace Sanakan.Modules
         {
             try
             {
-                await Context.Client.GetGuild(gId).GetTextChannel(chId).SendMessageAsync(msg);
+                await Context.Client.GetGuild(gId).GetTextChannel(chId).SendMessageWithRetryAsync(msg);
             }
             catch (Exception ex)
             {
@@ -476,7 +476,7 @@ namespace Sanakan.Modules
         {
             try
             {
-                await Context.Client.GetGuild(gId).GetTextChannel(chId).SendMessageAsync("", embed: msg.ToEmbedMessage(type).Build());
+                await Context.Client.GetGuild(gId).GetTextChannel(chId).SendMessageWithRetryAsync("", embed: msg.ToEmbedMessage(type).Build());
             }
             catch (Exception ex)
             {
@@ -494,11 +494,11 @@ namespace Sanakan.Modules
                 var msg = await Context.Client.GetGuild(gId).GetTextChannel(chId).GetMessageAsync(msgId);
                 if (Emote.TryParse(reaction, out var emote))
                 {
-                    await msg.AddReactionAsync(emote);
+                    await msg.AddReactionWithRetryAsync(emote);
                 }
                 else
                 {
-                    await msg.AddReactionAsync(new Emoji(reaction));
+                    await msg.AddReactionWithRetryAsync(new Emoji(reaction));
                 }
             }
             catch (Exception ex)
@@ -785,9 +785,9 @@ namespace Sanakan.Modules
         [Remarks("30")]
         public async Task StartLongRunningTaskAsync([Summary("czas działania w sekundach")]uint time = 30)
         {
-            await Context.Message.AddReactionAsync(new Emoji("✋"));
+            await Context.Message.AddReactionWithRetryAsync(new Emoji("✋"));
             await Task.Delay(TimeSpan.FromSeconds(time));
-            await Context.Message.AddReactionAsync(new Emoji("👌"));
+            await Context.Message.AddReactionWithRetryAsync(new Emoji("👌"));
         }
 
         [Command("test wlrt"), RequireDevOrTester]
@@ -796,9 +796,9 @@ namespace Sanakan.Modules
         public async Task StartLongRunningTaskWithUserAsync([Summary("nazwa użytkownika")]SocketGuildUser user, [Summary("czas działania w sekundach")]uint time = 30)
         {
             _ = user;
-            await Context.Message.AddReactionAsync(new Emoji("✋"));
+            await Context.Message.AddReactionWithRetryAsync(new Emoji("✋"));
             await Task.Delay(TimeSpan.FromSeconds(time));
-            await Context.Message.AddReactionAsync(new Emoji("👌"));
+            await Context.Message.AddReactionWithRetryAsync(new Emoji("👌"));
         }
 
         [Command("test mlrt", RunMode = RunMode.Async), RequireDevOrTester]
@@ -808,9 +808,9 @@ namespace Sanakan.Modules
         {
             var exe = new Executable("test mlrt", new Func<Task>(async () =>
             {
-                await Context.Message.AddReactionAsync(new Emoji("✋"));
+                await Context.Message.AddReactionWithRetryAsync(new Emoji("✋"));
                 await Task.Delay(TimeSpan.FromSeconds(time));
-                await Context.Message.AddReactionAsync(new Emoji("👌"));
+                await Context.Message.AddReactionWithRetryAsync(new Emoji("👌"));
             }), 1);
 
             exe.AddOwner(Context.User.Id);
@@ -831,9 +831,9 @@ namespace Sanakan.Modules
         {
             var exe = new Executable("test glrt", new Func<Task>(async () =>
             {
-                await Context.Message.AddReactionAsync(new Emoji("✋"));
+                await Context.Message.AddReactionWithRetryAsync(new Emoji("✋"));
                 await Task.Delay(TimeSpan.FromSeconds(time));
-                await Context.Message.AddReactionAsync(new Emoji("👌"));
+                await Context.Message.AddReactionWithRetryAsync(new Emoji("👌"));
             }), 0);
 
             await _executor.TryAdd(exe, TimeSpan.FromSeconds(1));
@@ -958,8 +958,8 @@ namespace Sanakan.Modules
                             Description = $"Na [loterii]({resultMsg.GetJumpUrl()}) zdobyłeś {Polish.Count(cardsIds.Count, "kartę", "karty", "kart")}."
                         };
 
-                        var pw = await winner.CreateDMChannelAsync();
-                        if (pw != null) await pw.SendMessageAsync("", embed: privEmb.Build());
+                        var pw = await winner.CreateDMChannelWithRetryAsync();
+                        if (pw != null) await pw.SendMessageWithRetryAsync("", embed: privEmb.Build());
                         if (Services.Fun.TakeATry(2d) || Services.Fun.IsAF())
                         {
                             var mog = Services.Fun.GetOneRandomFrom(users);
@@ -967,8 +967,8 @@ namespace Sanakan.Modules
                                 return;
 
                             privEmb.Description = $"Na [loterii]({resultMsg.GetJumpUrl()}) nie zdobyłeś {cardsIds.Count} kart.";
-                            var mpw = await mog.CreateDMChannelAsync();
-                            if (mpw != null) await mpw.SendMessageAsync("", embed: privEmb.Build());
+                            var mpw = await mog.CreateDMChannelWithRetryAsync();
+                            if (mpw != null) await mpw.SendMessageWithRetryAsync("", embed: privEmb.Build());
                         }
                     }
                     catch(Exception){}
@@ -1793,8 +1793,8 @@ namespace Sanakan.Modules
             var key = Api.UserKeyAuthenticationHandler.GenerateKey(Api.UserKeyAuthenticationHandler.AppKeyPrefix);
             try
             {
-                var dm = await Context.User.CreateDMChannelAsync();
-                await dm.SendMessageAsync("", embed: $"Klucz aplikacji **{name}** (nagłówek `x-app-key`):\n\n`{key}`\n\nZareaguj 🗑️, żeby skasować tę wiadomość.".ToEmbedMessage(EMType.Info).Build());
+                var dm = await Context.User.CreateDMChannelWithRetryAsync();
+                await dm.SendMessageWithRetryAsync("", embed: $"Klucz aplikacji **{name}** (nagłówek `x-app-key`):\n\n`{key}`\n\nZareaguj 🗑️, żeby skasować tę wiadomość.".ToEmbedMessage(EMType.Info).Build());
             }
             catch (Exception)
             {
@@ -1969,8 +1969,8 @@ namespace Sanakan.Modules
                 secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
                 try
                 {
-                    var dm = await Context.User.CreateDMChannelAsync();
-                    await dm.SendMessageAsync("", embed: $"Sekret heartbeatu (`BOT_HEARTBEAT_SECRET` w `inc/config.php` strony):\n\n`{secret}`\n\nZareaguj 🗑️, żeby skasować tę wiadomość.".ToEmbedMessage(EMType.Info).Build());
+                    var dm = await Context.User.CreateDMChannelWithRetryAsync();
+                    await dm.SendMessageWithRetryAsync("", embed: $"Sekret heartbeatu (`BOT_HEARTBEAT_SECRET` w `inc/config.php` strony):\n\n`{secret}`\n\nZareaguj 🗑️, żeby skasować tę wiadomość.".ToEmbedMessage(EMType.Info).Build());
                 }
                 catch (Exception)
                 {
@@ -2068,8 +2068,8 @@ namespace Sanakan.Modules
                 secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
                 try
                 {
-                    var dm = await Context.User.CreateDMChannelAsync();
-                    await dm.SendMessageAsync("", embed: $"Sekret ingestu (przekaż go Shindenowi prywatnie, poza Discordem):\n\n`{secret}`\n\nZareaguj 🗑️, żeby skasować tę wiadomość.".ToEmbedMessage(EMType.Info).Build());
+                    var dm = await Context.User.CreateDMChannelWithRetryAsync();
+                    await dm.SendMessageWithRetryAsync("", embed: $"Sekret ingestu (przekaż go Shindenowi prywatnie, poza Discordem):\n\n`{secret}`\n\nZareaguj 🗑️, żeby skasować tę wiadomość.".ToEmbedMessage(EMType.Info).Build());
                 }
                 catch (Exception)
                 {
@@ -2164,7 +2164,7 @@ namespace Sanakan.Modules
             writer.Flush();
             stream.Position = 0;
 
-            await Context.Channel.SendFileAsync(stream, "tldr.txt");
+            await Context.Channel.SendFileWithRetryAsync(stream, "tldr.txt");
         }
 
         [Command("exchanges import", RunMode = RunMode.Async), Priority(1), RequireDev]
@@ -2332,7 +2332,7 @@ namespace Sanakan.Modules
             {
                 using (var badgeStream = badge.ToWebpStream())
                 {
-                    await Context.Channel.SendFileAsync(badgeStream, $"{usr.Id}.webp");
+                    await Context.Channel.SendFileWithRetryAsync(badgeStream, $"{usr.Id}.webp");
                 }
             }
         }
@@ -2390,7 +2390,7 @@ namespace Sanakan.Modules
                 {
                     using (var cardImage = img.ToWebpStream())
                     {
-                        await Context.Channel.SendFileAsync(cardImage, "test.webp");
+                        await Context.Channel.SendFileWithRetryAsync(cardImage, "test.webp");
                     }
                 }
             }
@@ -3260,7 +3260,7 @@ namespace Sanakan.Modules
                     return;
                 }
 
-                await Context.Channel.SendFileAsync(card.CustomImage);
+                await Context.Channel.SendFileWithRetryAsync(card.CustomImage);
             }
         }
 
@@ -3475,7 +3475,7 @@ namespace Sanakan.Modules
         private async Task SendJsonAsync(object value, string name)
         {
             using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(value, Formatting.Indented)));
-            await Context.Channel.SendFileAsync(stream, name);
+            await Context.Channel.SendFileWithRetryAsync(stream, name);
         }
 
         [Command("pomoc", RunMode = RunMode.Async), RequireDevOrTester]

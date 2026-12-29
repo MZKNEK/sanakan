@@ -248,7 +248,7 @@ namespace Sanakan.Services.PocketWaifu
             var info = await _shinden.GetCharacterInfoAsync(characterId);
             if (info == null)
             {
-                await channel.SendMessageAsync("", embed: Modules.PocketWaifu.CharacterNotFound(characterId).ToEmbedMessage(EMType.Error).Build());
+                await channel.SendMessageWithRetryAsync("", embed: Modules.PocketWaifu.CharacterNotFound(characterId).ToEmbedMessage(EMType.Error).Build());
                 return;
             }
 
@@ -261,7 +261,7 @@ namespace Sanakan.Services.PocketWaifu
             var (info, notFound) = await _shinden.GetInfoFromTitleWithStatusAsync(titleId);
             if (info == null)
             {
-                await channel.SendMessageAsync("", embed: Modules.PocketWaifu.TitleNotFound(notFound ? HttpStatusCode.NotFound : HttpStatusCode.ServiceUnavailable, titleId)
+                await channel.SendMessageWithRetryAsync("", embed: Modules.PocketWaifu.TitleNotFound(notFound ? HttpStatusCode.NotFound : HttpStatusCode.ServiceUnavailable, titleId)
                     .ToEmbedMessage(EMType.Error).Build());
                 return;
             }
@@ -274,7 +274,7 @@ namespace Sanakan.Services.PocketWaifu
             Func<PreviewAction, IMessageChannel, IUser, Task> run)
         {
             var alter = new ComponentBuilder().WithButton("Alter", style: ButtonStyle.Link, url: alterUrl).Build();
-            var msg = await channel.SendMessageAsync("", embed: WithLegend(embed, actions), components: alter);
+            var msg = await channel.SendMessageWithRetryAsync("", embed: WithLegend(embed, actions), components: alter);
             if (msg == null) return;
 
             var session = new PreviewSession(user, msg, actions, run, embed);
@@ -343,13 +343,13 @@ namespace Sanakan.Services.PocketWaifu
             var toDm = !await RequireWaifuCommandChannel.IsAllowedAsync(_config, channel, user);
             if (!toDm && pages.Count == 1)
             {
-                await channel.SendMessageAsync("", embed: pages[0]);
+                await channel.SendMessageWithRetryAsync("", embed: pages[0]);
                 return;
             }
 
             var res = await _helper.SendEmbedsOnDMAsync(user, pages);
             if (!toDm || !res)
-                await channel.SendMessageAsync("", embed: res.ToEmbedMessage($"{user.Mention} ").Build());
+                await channel.SendMessageWithRetryAsync("", embed: res.ToEmbedMessage($"{user.Mention} ").Build());
         }
     }
 }
