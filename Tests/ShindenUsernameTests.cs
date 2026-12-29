@@ -1,0 +1,193 @@
+using System;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Sanakan.Api.Controllers;
+using Sanakan.Config.Model;
+using Sanakan.Database;
+using Sanakan.Database.Models;
+using Sanakan.Extensions;
+using Sanakan.Services.Cache;
+using Xunit;
+
+namespace Artifacts
+{
+    public class ShindenUsernameTests : IDisposable
+    {
+        private const ulong LinkedDiscordId = 95001;
+        private const ulong LinkedShindenId = 96001;
+        private const ulong UnlinkedDiscordId = 95002;
+
+        private readonly SqliteConnection _connection = new SqliteConnection("Data Source=:memory:");
+        private readonly FixedTime _time = new FixedTime();
+        private readonly LocalHttpServer _shindenServer;
+        private int _running, _maxRunning, _requests;
+        private volatile bool _shindenDown;
+
+        private sealed class TestDatabase : DatabaseContext
+        {
+            private readonly SqliteConnection _connection;
+            public TestDatabase(SqliteConnection connection) : base(new FakeConfig()) => _connection = connection;
+            protected override void OnConfiguring(DbContextOptionsBuilder builder) => builder.UseSqlite(_connection);
+        }
+
+        private sealed class TestController : UserController
+        {
+            private readonly Func<DatabaseContext> _factory;
+            public TestController(FixedTime time, Sanakan.Services.Shinden shinden, Func<DatabaseContext> factory)
+                : base(null, null, new ListLogger(), new FakeExecutor(), new FakeConfig(), time, shinden)
+                => _factory = factory;
+            protected override DatabaseContext CreateDatabaseContext() => _factory();
+        }
+
+        public ShindenUsernameTests()
+        {
+            _connection.Open();
+            Sanakan.Database.SqliteText.RegisterPow(_connection);
+            using (var db = Open())
+            {
+                db.Database.EnsureCreated();
+                var linked = new User().Default(LinkedDiscordId, _time.Now());
+                linked.Shinden = LinkedShindenId;
+                db.Users.Add(linked);
+                db.Users.Add(new User().Default(UnlinkedDiscordId, _time.Now()));
+                db.SaveChanges();
+            }
+
+            _shindenServer = new LocalHttpServer(async ctx =>
+            {
+                Interlocked.Increment(ref _requests);
+                var now = Interlocked.Increment(ref _running);
+                lock (this) _maxRunning = Math.Max(_maxRunning, now);
+                await Task.Delay(100);
+                Interlocked.Decrement(ref _running);
+
+                if (_shindenDown)
+                {
+                    ctx.Response.Abort();
+                    return;
+                }
+
+                var id = ctx.Request.Url.AbsolutePath.Split('/')[^2];
+                await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes($@"{{ ""user_id"": ""{id}"", ""name"": ""gracz{id}"" }}"));
+                ctx.Response.Close();
+            });
+        }
+
+        public void Dispose()
+        {
+            _shindenServer.Dispose();
+            _connection.Dispose();
+        }
+
+        private TestDatabase Open() => new TestDatabase(_connection);
+
+        private Sanakan.Services.Shinden Shinden()
+        {
+            var client = Sanakan.ShindenCompat.ShindenClient.Create(new ConfigShinden { Token = "token", UserAgent = "tests",
+                Marmolade = "marmolade", BaseUri = _shindenServer.BaseUrl }, null, null, TimeSpan.FromSeconds(5));
+            return new Sanakan.Services.Shinden(client, null, null, new ListLogger(), _time);
+        }
+
+        private TestController Controller(Sanakan.Services.Shinden shinden = null)
+            => ControllerHarness.Attach(new TestController(_time, shinden ?? Shinden(), Open));
+
+        [Fact]
+        public void ByDiscordId_NeedsAPlayer()
+        {
+            var method = typeof(UserController).GetMethod(nameof(UserController.GetShindenUsernameByDiscordId));
+            var authorize = Assert.Single(method.GetCustomAttributes(typeof(AuthorizeAttribute), false));
+            Assert.Equal("Player", ((AuthorizeAttribute)authorize).Policy);
+        }
+
+        [Fact]
+        public async Task ByDiscordId_GivesTheSameNameAsTheShindenId()
+        {
+            var shinden = Shinden();
+            var byDiscord = await Controller(shinden).GetShindenUsernameByDiscordId(LinkedDiscordId);
+            var byShinden = await Controller(shinden).GetShindenUsernameByShindenId(LinkedShindenId);
+
+            Assert.Equal($"gracz{LinkedShindenId}", byDiscord.Value);
+            Assert.Equal(byShinden.Value, byDiscord.Value);
+            Assert.Equal(1, _requests);
+        }
+
+        [Fact]
+        public async Task ByDiscordId_UnknownPlayer_IsNotFound()
+        {
+            Assert.Equal(404, (await Controller().GetShindenUsernameByDiscordId(1)).StatusOf());
+            Assert.Equal(0, _requests);
+        }
+
+        [Fact]
+        public async Task ByDiscordId_PlayerWithoutShinden_IsNotFound_WithoutAskingShinden()
+        {
+            Assert.Equal(404, (await Controller().GetShindenUsernameByDiscordId(UnlinkedDiscordId)).StatusOf());
+            Assert.Equal(0, _requests);
+        }
+
+        [Fact]
+        public async Task ByDiscordId_ShindenDown_IsUnavailable()
+        {
+            _shindenDown = true;
+            Assert.Equal(503, (await Controller().GetShindenUsernameByDiscordId(LinkedDiscordId)).StatusOf());
+        }
+
+        [Fact]
+        public async Task ManyNewNames_AreFetchedAtMostFiveAtATime()
+        {
+            var shinden = Shinden();
+            var names = await Task.WhenAll(Enumerable.Range(1, 20).Select(i => shinden.GetUserNameAsync(7000 + (ulong)i)));
+
+            Assert.Equal(Enumerable.Range(1, 20).Select(i => $"gracz{7000 + i}"), names);
+            Assert.Equal(20, _requests);
+            Assert.InRange(_maxRunning, 2, Sanakan.Services.Shinden.UserNameFetches);
+        }
+
+        [Fact]
+        public async Task ManyStaleNames_AreRefreshedAtMostFiveAtATime()
+        {
+            var shinden = Shinden();
+            var ids = Enumerable.Range(1, 20).Select(i => 8000 + (ulong)i).ToList();
+            await Task.WhenAll(ids.Select(shinden.GetUserNameAsync));
+            _maxRunning = 0;
+            _requests = 0;
+
+            _time.Value = _time.Value.AddDays(2);
+            var stale = await Task.WhenAll(ids.Select(shinden.GetUserNameAsync));
+            Assert.All(stale, Assert.NotNull);
+
+            for (int i = 0; i < 3000 && Volatile.Read(ref _requests) < ids.Count; i++)
+                await Task.Delay(10);
+            for (int i = 0; i < 3000 && Volatile.Read(ref _running) > 0; i++)
+                await Task.Delay(10);
+
+            Assert.Equal(ids.Count, _requests);
+            Assert.InRange(_maxRunning, 1, Sanakan.Services.Shinden.UserNameFetches);
+        }
+
+        [Fact]
+        public async Task QueuedRefreshes_SkipTheFetch_WhenTheSourceFailedWhileTheyWaited()
+        {
+            var cache = new KeyedCache<ulong, string>(TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), TimeSpan.FromDays(30), maxFetches: 1);
+            var now = new DateTime(2026, 1, 1);
+            await cache.GetAsync(1, () => Task.FromResult("a"), now);
+            await cache.GetAsync(2, () => Task.FromResult("b"), now);
+
+            var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fetches = 0;
+            var later = now.AddDays(2);
+            var first = cache.GetAsync(1, async () => { Interlocked.Increment(ref fetches); await release.Task; throw new Exception("down"); }, later);
+            var second = cache.GetAsync(2, () => { Interlocked.Increment(ref fetches); return Task.FromResult("nowe"); }, later);
+
+            release.SetResult(null);
+            Assert.Equal("a", await first);
+            Assert.Equal("b", await second);
+            Assert.Equal(1, fetches);
+        }
+    }
+}

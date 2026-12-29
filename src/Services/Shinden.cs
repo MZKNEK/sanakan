@@ -34,6 +34,8 @@ namespace Sanakan.Services
         private static readonly TimeSpan PoolMaxAge = TimeSpan.FromDays(1);
         private static readonly TimeSpan UserNameMaxAge = TimeSpan.FromHours(24);
         private static readonly TimeSpan UserNameKeepFor = TimeSpan.FromDays(30);
+        // a long list of stale names would otherwise send all its refreshes at once and use up the Shinden rate limit
+        public const int UserNameFetches = 5;
 
         private readonly KeyedCache<ulong, ICharacterInfo> _characters;
         private readonly KeyedCache<ulong, List<IRelation>> _titleCharacters;
@@ -73,7 +75,7 @@ namespace Sanakan.Services
             _characters = new KeyedCache<ulong, ICharacterInfo>(InfoMaxAge, RetryAfter, InfoKeepFor);
             _titleCharacters = new KeyedCache<ulong, List<IRelation>>(InfoMaxAge, RetryAfter, InfoKeepFor);
             _titles = new KeyedCache<ulong, ITitleInfo>(InfoMaxAge, RetryAfter, InfoKeepFor);
-            _userNames = new KeyedCache<ulong, string>(UserNameMaxAge, RetryAfter, UserNameKeepFor, PathOf("usernames.json"), logger);
+            _userNames = new KeyedCache<ulong, string>(UserNameMaxAge, RetryAfter, UserNameKeepFor, PathOf("usernames.json"), logger, UserNameFetches);
             _animePool = new CachedValue<List<PoolCharacter>>(PoolMaxAge, RetryAfter, PathOf("pool-anime.json"), logger);
             _mangaPool = new CachedValue<List<PoolCharacter>>(PoolMaxAge, RetryAfter, PathOf("pool-manga.json"), logger);
             _allPool = new CachedValue<List<PoolCharacter>>(PoolMaxAge, RetryAfter, PathOf("pool-all.json"), logger);

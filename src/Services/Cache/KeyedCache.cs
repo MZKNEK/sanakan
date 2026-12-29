@@ -28,6 +28,7 @@ namespace Sanakan.Services.Cache
         private ConcurrentDictionary<TKey, Entry> _entries = new ConcurrentDictionary<TKey, Entry>();
         private readonly ConcurrentDictionary<TKey, bool> _refreshing = new ConcurrentDictionary<TKey, bool>();
         private readonly SemaphoreSlim _saveLock = new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim _fetchGate;
         private readonly Lock _loadLock = new();
         private readonly TimeSpan _maxAge;
         private readonly TimeSpan _retryAfter;
@@ -40,8 +41,10 @@ namespace Sanakan.Services.Cache
         private volatile bool _dirty;
         private bool _loaded;
 
-        public KeyedCache(TimeSpan maxAge, TimeSpan retryAfter, TimeSpan keepFor, string file = null, ILogger logger = null)
+        // maxFetches caps the fetches running at once for all keys, the rest wait for a free slot
+        public KeyedCache(TimeSpan maxAge, TimeSpan retryAfter, TimeSpan keepFor, string file = null, ILogger logger = null, int? maxFetches = null)
         {
+            _fetchGate = maxFetches == null ? null : new SemaphoreSlim(maxFetches.Value);
             _maxAge = maxAge;
             _retryAfter = retryAfter;
             _keepFor = keepFor;
@@ -77,9 +80,20 @@ namespace Sanakan.Services.Cache
             if (entry != null && AnswersWithoutFetch(entry, now))
                 return entry.Value;
 
+            if (_fetchGate != null)
+                await _fetchGate.WaitAsync().ConfigureAwait(false);
+
             TValue value;
             try
             {
+                if (_fetchGate != null)
+                {
+                    // while waiting another fetch may have refreshed the key or found the source unreachable
+                    _entries.TryGetValue(key, out entry);
+                    if (entry != null && AnswersWithoutFetch(entry, now))
+                        return entry.Value;
+                }
+
                 value = await fetch().ConfigureAwait(false);
             }
             catch (Exception)
@@ -88,6 +102,10 @@ namespace Sanakan.Services.Cache
                 if (entry == null) throw;
 
                 return entry.Value;
+            }
+            finally
+            {
+                _fetchGate?.Release();
             }
 
             if (value == null)

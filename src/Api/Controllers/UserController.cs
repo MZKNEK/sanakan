@@ -144,6 +144,35 @@ namespace Sanakan.Api.Controllers
         }
 
         /// <summary>
+        /// Pobiera nazwę użytkownika z shindena po id discorda (wymagany x-user-key lub Bearer od użytkownika)
+        /// </summary>
+        /// <param name="id">id użytkownika discorda</param>
+        /// <returns>nazwa użytkownika</returns>
+        /// <response code="404">User not found albo User has no Shinden account</response>
+        /// <response code="503">Shinden jest niedostępny, a nazwa nie była wcześniej pobrana</response>
+        [HttpGet("discord/{id}/username"), Authorize(Policy = "Player")]
+        public async Task<ActionResult<string>> GetShindenUsernameByDiscordId(ulong id)
+        {
+            ulong? shindenId;
+            using (var db = CreateDatabaseContext())
+            {
+                shindenId = await db.Users.AsNoTracking().Where(x => x.Id == id).Select(x => (ulong?)x.Shinden).FirstOrDefaultAsync();
+            }
+
+            if (shindenId == null)
+            {
+                return "User not found!".ToResponse(404);
+            }
+
+            if (shindenId == 0)
+            {
+                return "User has no Shinden account!".ToResponse(404);
+            }
+
+            return await GetShindenUsernameByShindenId(shindenId.Value);
+        }
+
+        /// <summary>
         /// Pobieranie użytkownika bota
         /// </summary>
         /// <param name="id">id użytkownika shindena</param>
