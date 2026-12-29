@@ -489,114 +489,143 @@ namespace Sanakan.Api.Controllers
                     return "User not found".ToResponse(404);
                 }
 
-                var profileTags = new[] { CacheTags.UserProfile(id), CacheTags.User(discordId) };
-                var galleryTag = _tags.GetTag(TagType.Gallery);
-
-                var cached = await QueryCache.GetOrLoadAsync(db, $"user-site-profile-{id}", () => LoadSiteProfileUserAsync(db, id, galleryTag.Id), expireTime, profileTags);
-                var user = cached.FirstOrDefault();
-
-                if (user == null)
-                {
-                    return "User not found".ToResponse(404);
-                }
-
-                if (user.IsBlacklisted)
-                {
-                    return "User on blacklist".ToResponse(403);
-                }
-
-                var pvp = (await QueryCache.GetOrLoadAsync(db, $"user-site-pvp-{id}", () => CountSiteProfilePvpAsync(db, user.GameDeck.Id), expireTime, profileTags)).First();
-                var cardDetails = _waifu.GetCardsDetails(user.GameDeck.Cards);
-                var cardCount = cardDetails.CardsByRarityAndQuality;
-                cardCount.Add("max", user.GameDeck.MaxNumberOfCards);
-                cardCount.Add("total", cardDetails.TotalCardsCount);
-                cardCount.Add("ultimate", cardDetails.UltimateCardsCount);
-
-                var wallet = new Dictionary<string, long>
-                {
-                    {"PC", user.GameDeck.PVPCoins},
-                    {"CT", user.GameDeck.CTCnt},
-                    {"AC", user.AcCnt},
-                    {"TC", user.TcCnt},
-                    {"SC", user.ScCnt},
-                };
-
-                var misc = new Dictionary<string, long>
-                {
-                    {"upgraded",        user.Stats.UpgaredCards},
-                    {"upgradedsss",     user.Stats.UpgradedToSSS},
-                    {"sacrafice",       user.Stats.SacraficeCards},
-                    {"destroyed",       user.Stats.DestroyedCards},
-                    {"unleashed",       user.Stats.UnleashedCards},
-                    {"released",        user.Stats.ReleasedCards},
-                    {"yami",            user.Stats.YamiUpgrades},
-                    {"raito",           user.Stats.RaitoUpgrades},
-                    {"yato",            user.Stats.YatoUpgrades},
-                    {"packs",           user.Stats.OpenedBoosterPacks},
-                    {"packsactiv",      user.Stats.OpenedBoosterPacksActivity},
-                    {"premiumwaifu",    user.GameDeck.PremiumWaifu != 0 ? 1 : 0},
-                    {"lottery",         user.Stats.LotteryTicketsUsed},
-                    {"reversedkarma",   user.Stats.ReversedKarmaCnt},
-                    {"pvpplayed",       pvp.Played},
-                    {"pvpwon",          pvp.Won},
-                    {"pvpglobal",       user.GameDeck.GlobalPVPRank},
-                    {"pvpseason",       user.IsPVPSeasonalRankActive(_time.Now()) ? user.GameDeck.SeasonalPVPRank : 0},
-                    {"kccnt",           cardDetails.TotalKCount},
-                    {"activekccnt",     cardDetails.TotalActiveKCCount},
-                    {"gallerylimit",    user.GameDeck.CardsInGallery},
-                };
-
-                var galleryOrder = string.IsNullOrEmpty(user.GameDeck.GalleryOrderedIds) ? new List<ulong>()
-                    : user.GameDeck.GalleryOrderedIds.Split(" ").Select(x => UserSiteProfile.TryParseIds(x)).ToList();
-
-                var tags = user.GameDeck.GetOrderedTags().Select(x => new TagIdPair { Name = x.Name, Id = x.Id }).ToList();
-
-                tags.Add(galleryTag.ToView());
-                tags.Add(_tags.GetTag(TagType.Favorite).ToView());
-                tags.Add(_tags.GetTag(TagType.Exchange).ToView());
-                tags.Add(_tags.GetTag(TagType.Reservation).ToView());
-                tags.Add(_tags.GetTag(TagType.TrashBin).ToView());
-
-                var allGalleryCards = user.GameDeck.GetOrderedGalleryCardsUnlimited(galleryTag.Id);
-                var gallery = user.GameDeck.GetGalleryCardsInDisplayOrder(galleryTag.Id);
-                var username = await GetUsernameAsync(user.Shinden);
-                var profile = new UserSiteProfile
-                {
-                    DiscordId = user.Id.ToString(),
-                    TagList = tags,
-                    Wallet = wallet,
-                    TotalUltimateCardPower = cardDetails.TotalUltimateCardPower,
-                    TotalCardPower = cardDetails.TotalNormalCardPower,
-                    CameraCount = cardDetails.CameraCount,
-                    ScissorsCount = cardDetails.ScissorsCount,
-                    ScalpelCount = cardDetails.ScalpelCount,
-                    UniqueCardsCount = cardDetails.UniqueCardsCount,
-                    RestartsCount = cardDetails.RestartCount,
-                    TotalOverflowCount = cardDetails.OverflowCount,
-                    CardWithMostRestarts = cardDetails.CardWithMostRestarts.ToView(username, 0, _time),
-                    MostPowerfulCard = cardDetails.MostPowerfulCard.ToView(username, 0, _time),
-                    Expeditions = cardDetails.CardsOnExpeditions.ToExpeditionView(user, _expedition, username),
-                    CardsCount = cardCount,
-                    Karma = user.GameDeck.Karma,
-                    GalleryOrder = galleryOrder,
-                    MiscStats = misc,
-                    UserTitle = user.GameDeck.GetUserNameStatus(),
-                    LastActivity = user.GameDeck.LastSignificantActivity,
-                    Waifu = user.GameDeck.GetWaifuCard().ToView(username, 0, _time),
-                    ForegroundColor = user.GameDeck.ForegroundColor,
-                    ForegroundPosition = user.GameDeck.ForegroundPosition,
-                    BackgroundPosition = user.GameDeck.BackgroundPosition,
-                    ExchangeConditions = user.GameDeck.ExchangeConditions,
-                    BackgroundImageUrl = user.GameDeck.BackgroundImageUrl,
-                    ForegroundImageUrl = user.GameDeck.ForegroundImageUrl,
-                    CardsTaggedAsGalleryCount = allGalleryCards.Count,
-                    Gallery = gallery.Take(MaxProfileGalleryCards).ToView(username, 0, _time),
-                    GalleryTruncated = gallery.Count > MaxProfileGalleryCards,
-                    DiagnosticMs = countingTimer.ElapsedMilliseconds
-                };
-
-                return profile;
+                return await GetSiteProfileAsync(db, id.ToString(), x => id != 0 && x.Shinden == id,
+                    new[] { CacheTags.UserProfile(id), CacheTags.User(discordId) }, expireTime, countingTimer);
             }
+        }
+
+        /// <summary>
+        /// Pobiera profil użytkownika po id discorda, także gracza bez konta na Shindenie (wymagany x-user-key lub Bearer od użytkownika)
+        /// </summary>
+        /// <param name="id">id użytkownika discorda</param>
+        /// <returns>profil</returns>
+        /// <response code="403">User on blacklist</response>
+        /// <response code="404">User not found</response>
+        [HttpGet("user/discord/{id}/profile"), Authorize(Policy = "Player")]
+        public async Task<ActionResult<UserSiteProfile>> GetUserWaifuProfileByDiscordIdAsync(ulong id)
+        {
+            using (var db = new Database.DatabaseContext(_config))
+            {
+                var countingTimer = System.Diagnostics.Stopwatch.StartNew();
+                var expireTime = new MemoryCacheEntryOptions().SetAbsoluteExpiration(_time.Now().AddMinutes(15));
+
+                // linking and unlinking a Shinden account also expire the discord user tag
+                return await GetSiteProfileAsync(db, $"d{id}", x => x.Id == id, new[] { CacheTags.User(id) }, expireTime, countingTimer);
+            }
+        }
+
+        // key tells the cached copies of the two ways of finding the player apart
+        private async Task<ActionResult<UserSiteProfile>> GetSiteProfileAsync(Database.DatabaseContext db, string key,
+            System.Linq.Expressions.Expression<Func<User, bool>> which, string[] profileTags, MemoryCacheEntryOptions expireTime,
+            System.Diagnostics.Stopwatch countingTimer)
+        {
+            var galleryTag = _tags.GetTag(TagType.Gallery);
+
+            var cached = await QueryCache.GetOrLoadAsync(db, $"user-site-profile-{key}", () => LoadSiteProfileUserAsync(db, which, galleryTag.Id), expireTime, profileTags);
+            var user = cached.FirstOrDefault();
+
+            if (user == null)
+            {
+                return "User not found".ToResponse(404);
+            }
+
+            if (user.IsBlacklisted)
+            {
+                return "User on blacklist".ToResponse(403);
+            }
+
+            var pvp = (await QueryCache.GetOrLoadAsync(db, $"user-site-pvp-{key}", () => CountSiteProfilePvpAsync(db, user.GameDeck.Id), expireTime, profileTags)).First();
+            var cardDetails = _waifu.GetCardsDetails(user.GameDeck.Cards);
+            var cardCount = cardDetails.CardsByRarityAndQuality;
+            cardCount.Add("max", user.GameDeck.MaxNumberOfCards);
+            cardCount.Add("total", cardDetails.TotalCardsCount);
+            cardCount.Add("ultimate", cardDetails.UltimateCardsCount);
+
+            var wallet = new Dictionary<string, long>
+            {
+                {"PC", user.GameDeck.PVPCoins},
+                {"CT", user.GameDeck.CTCnt},
+                {"AC", user.AcCnt},
+                {"TC", user.TcCnt},
+                {"SC", user.ScCnt},
+            };
+
+            var misc = new Dictionary<string, long>
+            {
+                {"upgraded",        user.Stats.UpgaredCards},
+                {"upgradedsss",     user.Stats.UpgradedToSSS},
+                {"sacrafice",       user.Stats.SacraficeCards},
+                {"destroyed",       user.Stats.DestroyedCards},
+                {"unleashed",       user.Stats.UnleashedCards},
+                {"released",        user.Stats.ReleasedCards},
+                {"yami",            user.Stats.YamiUpgrades},
+                {"raito",           user.Stats.RaitoUpgrades},
+                {"yato",            user.Stats.YatoUpgrades},
+                {"packs",           user.Stats.OpenedBoosterPacks},
+                {"packsactiv",      user.Stats.OpenedBoosterPacksActivity},
+                {"premiumwaifu",    user.GameDeck.PremiumWaifu != 0 ? 1 : 0},
+                {"lottery",         user.Stats.LotteryTicketsUsed},
+                {"reversedkarma",   user.Stats.ReversedKarmaCnt},
+                {"pvpplayed",       pvp.Played},
+                {"pvpwon",          pvp.Won},
+                {"pvpglobal",       user.GameDeck.GlobalPVPRank},
+                {"pvpseason",       user.IsPVPSeasonalRankActive(_time.Now()) ? user.GameDeck.SeasonalPVPRank : 0},
+                {"kccnt",           cardDetails.TotalKCount},
+                {"activekccnt",     cardDetails.TotalActiveKCCount},
+                {"gallerylimit",    user.GameDeck.CardsInGallery},
+            };
+
+            var galleryOrder = string.IsNullOrEmpty(user.GameDeck.GalleryOrderedIds) ? new List<ulong>()
+                : user.GameDeck.GalleryOrderedIds.Split(" ").Select(x => UserSiteProfile.TryParseIds(x)).ToList();
+
+            var tags = user.GameDeck.GetOrderedTags().Select(x => new TagIdPair { Name = x.Name, Id = x.Id }).ToList();
+
+            tags.Add(galleryTag.ToView());
+            tags.Add(_tags.GetTag(TagType.Favorite).ToView());
+            tags.Add(_tags.GetTag(TagType.Exchange).ToView());
+            tags.Add(_tags.GetTag(TagType.Reservation).ToView());
+            tags.Add(_tags.GetTag(TagType.TrashBin).ToView());
+
+            var allGalleryCards = user.GameDeck.GetOrderedGalleryCardsUnlimited(galleryTag.Id);
+            var gallery = user.GameDeck.GetGalleryCardsInDisplayOrder(galleryTag.Id);
+            var username = await GetUsernameAsync(user.Shinden);
+            var profile = new UserSiteProfile
+            {
+                DiscordId = user.Id.ToString(),
+                ShindenId = user.Shinden == 0 ? null : user.Shinden.ToString(),
+                TagList = tags,
+                Wallet = wallet,
+                TotalUltimateCardPower = cardDetails.TotalUltimateCardPower,
+                TotalCardPower = cardDetails.TotalNormalCardPower,
+                CameraCount = cardDetails.CameraCount,
+                ScissorsCount = cardDetails.ScissorsCount,
+                ScalpelCount = cardDetails.ScalpelCount,
+                UniqueCardsCount = cardDetails.UniqueCardsCount,
+                RestartsCount = cardDetails.RestartCount,
+                TotalOverflowCount = cardDetails.OverflowCount,
+                CardWithMostRestarts = cardDetails.CardWithMostRestarts.ToView(username, 0, _time),
+                MostPowerfulCard = cardDetails.MostPowerfulCard.ToView(username, 0, _time),
+                Expeditions = cardDetails.CardsOnExpeditions.ToExpeditionView(user, _expedition, username),
+                CardsCount = cardCount,
+                Karma = user.GameDeck.Karma,
+                GalleryOrder = galleryOrder,
+                MiscStats = misc,
+                UserTitle = user.GameDeck.GetUserNameStatus(),
+                LastActivity = user.GameDeck.LastSignificantActivity,
+                Waifu = user.GameDeck.GetWaifuCard().ToView(username, 0, _time),
+                ForegroundColor = user.GameDeck.ForegroundColor,
+                ForegroundPosition = user.GameDeck.ForegroundPosition,
+                BackgroundPosition = user.GameDeck.BackgroundPosition,
+                ExchangeConditions = user.GameDeck.ExchangeConditions,
+                BackgroundImageUrl = user.GameDeck.BackgroundImageUrl,
+                ForegroundImageUrl = user.GameDeck.ForegroundImageUrl,
+                CardsTaggedAsGalleryCount = allGalleryCards.Count,
+                Gallery = gallery.Take(MaxProfileGalleryCards).ToView(username, 0, _time),
+                GalleryTruncated = gallery.Count > MaxProfileGalleryCards,
+                DiagnosticMs = countingTimer.ElapsedMilliseconds
+            };
+
+            return profile;
         }
 
         /// <summary>
@@ -850,9 +879,9 @@ namespace Sanakan.Api.Controllers
             return new List<SiteProfilePvp> { new SiteProfilePvp { Played = counts.Sum(x => x.Count), Won = counts.Where(x => x.Key == FightResult.Win).Sum(x => x.Count) } };
         }
 
-        private async Task<List<User>> LoadSiteProfileUserAsync(Database.DatabaseContext db, ulong shindenId, ulong galleryTagId)
+        private async Task<List<User>> LoadSiteProfileUserAsync(Database.DatabaseContext db, System.Linq.Expressions.Expression<Func<User, bool>> which, ulong galleryTagId)
         {
-            var users = await db.Users.AsQueryable().AsSplitQuery().Where(x => shindenId != 0 && x.Shinden == shindenId).Include(x => x.GameDeck).ThenInclude(x => x.Tags)
+            var users = await db.Users.AsQueryable().AsSplitQuery().Where(which).Include(x => x.GameDeck).ThenInclude(x => x.Tags)
                 .Include(x => x.Stats).AsNoTracking().ToListAsync();
 
             var user = users.FirstOrDefault();

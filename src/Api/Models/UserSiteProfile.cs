@@ -15,6 +15,10 @@ namespace Sanakan.Api.Models
         /// </summary>
         public string DiscordId { get; set; }
         /// <summary>
+        /// Id użytkownika na Shindenie (null, gdy konto nie jest połączone z Shindenem)
+        /// </summary>
+        public string ShindenId { get; set; }
+        /// <summary>
         /// Liczba posiadanych kart z podziałem na jakość
         /// </summary>
         public Dictionary<string, long> CardsCount { get; set; }

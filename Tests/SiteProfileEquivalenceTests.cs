@@ -215,6 +215,7 @@ namespace Artifacts
             return new UserSiteProfile
             {
                 DiscordId = user.Id.ToString(),
+                ShindenId = user.Shinden.ToString(),
                 TagList = tags,
                 Wallet = wallet,
                 TotalUltimateCardPower = cardDetails.TotalUltimateCardPower,
@@ -302,6 +303,54 @@ namespace Artifacts
             var controller = ControllerHarness.Attach(new WaifuController(null, NewWaifu(), new FakeExecutor(), await TagsAsync(), _config, _time,
                 null, null, new Expedition(_time), null));
             Assert.Equal(404, (await controller.GetUserWaifuProfileAsync(12345)).Result.StatusOf());
+        }
+
+        private async Task<WaifuController> ControllerAsync() => ControllerHarness.Attach(new WaifuController(null, NewWaifu(), new FakeExecutor(), await TagsAsync(),
+            _config, _time, null, null, new Expedition(_time), null));
+
+        [Fact]
+        public async Task ByDiscordId_IsTheSameProfile_AsByShindenId()
+        {
+            await SeedAsync(60);
+            var byShinden = (await CurrentAsync()).Value;
+            var byDiscord = (await (await ControllerAsync()).GetUserWaifuProfileByDiscordIdAsync(DiscordId)).Value;
+            Assert.NotNull(byDiscord);
+            (byShinden.DiagnosticMs, byDiscord.DiagnosticMs) = (0, 0);
+
+            Assert.Equal((DiscordId.ToString(), ShindenId.ToString()), (byDiscord.DiscordId, byDiscord.ShindenId));
+            Assert.Equal(JsonConvert.SerializeObject(byShinden), JsonConvert.SerializeObject(byDiscord));
+        }
+
+        [Fact]
+        public async Task ByDiscordId_WithoutShinden_HasNoShindenId()
+        {
+            await SeedAsync(5);
+            using (var db = new DatabaseContext(_config))
+            {
+                db.Users.Single(x => x.Id == DiscordId).Shinden = 0;
+                db.SaveChanges();
+            }
+
+            var profile = (await (await ControllerAsync()).GetUserWaifuProfileByDiscordIdAsync(DiscordId)).Value;
+            Assert.NotNull(profile);
+            Assert.Equal((DiscordId.ToString(), (string)null), (profile.DiscordId, profile.ShindenId));
+            Assert.Equal(404, (await (await ControllerAsync()).GetUserWaifuProfileAsync(ShindenId)).Result.StatusOf());
+        }
+
+        [Fact]
+        public async Task ByDiscordId_Blacklisted_Returns403_Unknown404()
+        {
+            await SeedAsync(5, blacklisted: true);
+            Assert.Equal(403, (await (await ControllerAsync()).GetUserWaifuProfileByDiscordIdAsync(DiscordId)).Result.StatusOf());
+            Assert.Equal(404, (await (await ControllerAsync()).GetUserWaifuProfileByDiscordIdAsync(12345)).Result.StatusOf());
+        }
+
+        [Fact]
+        public void ByDiscordId_NeedsAPlayer()
+        {
+            var method = typeof(WaifuController).GetMethod(nameof(WaifuController.GetUserWaifuProfileByDiscordIdAsync));
+            var authorize = Assert.Single(method.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), false));
+            Assert.Equal("Player", ((Microsoft.AspNetCore.Authorization.AuthorizeAttribute)authorize).Policy);
         }
     }
 }
