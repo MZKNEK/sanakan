@@ -632,7 +632,7 @@ namespace Sanakan.Api.Controllers
                 {"yato",            user.Stats.YatoUpgrades},
                 {"packs",           user.Stats.OpenedBoosterPacks},
                 {"packsactiv",      user.Stats.OpenedBoosterPacksActivity},
-                {"premiumwaifu",    user.GameDeck.PremiumWaifu != 0 ? 1 : 0},
+                {"premiumwaifu",    user.GameDeck.PremiumWaifu != 0 && user.Id != Services.AccountMove.BotAccount ? 1 : 0},
                 {"lottery",         user.Stats.LotteryTicketsUsed},
                 {"reversedkarma",   user.Stats.ReversedKarmaCnt},
                 {"pvpplayed",       pvp.Played},
@@ -979,6 +979,10 @@ namespace Sanakan.Api.Controllers
                 CustomBorder = x.HasCustomBorder ? "set" : null,
                 Tags = x.InGallery ? new List<Tag> { galleryTag } : new List<Tag>(),
             }).ToList();
+
+            // the copy is cached only and never saved, so the stand-in is set as the premium waifu to be loaded and shown like one
+            if (user.Id == Services.AccountMove.BotAccount && deck.GetWaifuCard() == null)
+                deck.PremiumWaifu = Services.Profile.BotStandInWaifu(deck.Cards)?.Id ?? 0;
 
             var details = _waifu.GetCardsDetails(deck.Cards);
             var shown = deck.GetGalleryCardsInDisplayOrder(galleryTagId).Take(MaxProfileGalleryCards)

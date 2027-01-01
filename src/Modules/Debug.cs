@@ -2762,8 +2762,16 @@ namespace Sanakan.Modules
                         break;
                 }
 
+                var characterIds = cards.Select(x => x.Character).Distinct().ToList();
+                var wishlistCounts = await db.WishlistCountData.AsQueryable().AsNoTracking().Where(x => characterIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
                 foreach (var card in cards)
                 {
+                    if (wishlistCounts.TryGetValue(card.Character, out var wwc))
+                    {
+                        card.WhoWantsCount = wwc.Count;
+                        card.AWhoWantsCount = wwc.ACount;
+                    }
+
                     await user.GameDeck.RemoveCharacterFromWishListAsync(card.Character, db);
                     card.Affection += user.GameDeck.AffectionFromKarma();
                     card.GameDeck = user.GameDeck;

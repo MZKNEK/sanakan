@@ -346,6 +346,40 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task Bot_WithoutWaifu_GetsAStandInLoadedInFull()
+        {
+            const ulong bot = Sanakan.Services.AccountMove.BotAccount;
+            await SeedAsync(5);
+            ulong artId;
+            using (var db = new DatabaseContext(_config))
+            {
+                Assert.True(db.Users.Any(x => x.Id == bot));
+                db.Cards.Add(new Card { GameDeckId = bot, Name = "plain", Title = "t", Character = 2001, Rarity = Rarity.A, Tags = new List<Tag>(), CreationDate = _time.Now() });
+                var art = new Card { GameDeckId = bot, Name = "art", Title = "t", Character = 2002, Rarity = Rarity.A, CustomImage = "https://custom/bot.png",
+                    Tags = new List<Tag>(), CreationDate = _time.Now() };
+                db.Cards.Add(art);
+                db.SaveChanges();
+                artId = art.Id;
+            }
+
+            var profile = (await (await ControllerAsync()).GetUserWaifuProfileByDiscordIdAsync(bot)).Value;
+
+            Assert.Equal(artId, profile.Waifu?.Id);
+            Assert.DoesNotContain("\"set\"", JsonConvert.SerializeObject(profile));
+            Assert.Equal(0, profile.MiscStats["premiumwaifu"]);
+            using (var db = new DatabaseContext(_config))
+                Assert.Equal(0ul, db.GameDecks.Single(x => x.Id == bot).PremiumWaifu);
+
+            // a player without a waifu gets no stand-in
+            using (var db = new DatabaseContext(_config))
+            {
+                db.GameDecks.Single(x => x.Id == DiscordId).Waifu = 0;
+                db.SaveChanges();
+            }
+            Assert.Null((await (await ControllerAsync()).GetUserWaifuProfileByDiscordIdAsync(DiscordId)).Value.Waifu);
+        }
+
+        [Fact]
         public void ByDiscordId_NeedsAPlayer()
         {
             var method = typeof(WaifuController).GetMethod(nameof(WaifuController.GetUserWaifuProfileByDiscordIdAsync));

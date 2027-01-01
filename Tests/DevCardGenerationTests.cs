@@ -67,6 +67,25 @@ namespace Artifacts
             Assert.Equal(Cards(Player).Any(x => x.Character == Wished) ? 0 : 1, db.Wishes.Count(x => x.GameDeckId == Player));
         }
 
+        [Fact]
+        public async Task Gcards_CopiesTheWishlistCounts()
+        {
+            await SeedAsync();
+            using (var db = _h.Open())
+            {
+                db.WishlistCountData.RemoveRange(db.WishlistCountData.Where(x => x.Id == Wished || x.Id == Other));
+                db.WishlistCountData.Add(new Sanakan.Database.Models.Analytics.WishlistCount { Id = Wished, Name = "x", Count = 7, ACount = 3 });
+                await db.SaveChangesAsync();
+            }
+
+            await _h.RunDebugAsync(Player, x => x.GenerateCardsAsync(Bot, 30));
+
+            var generated = Cards(Bot).Where(x => x.Id != 501).ToList();
+            Assert.Contains(generated, x => x.Character == Wished);
+            Assert.All(generated.Where(x => x.Character == Wished), x => Assert.Equal((7, 3), (x.WhoWantsCount, x.AWhoWantsCount)));
+            Assert.All(generated.Where(x => x.Character == Other), x => Assert.Equal((0, 0), (x.WhoWantsCount, x.AWhoWantsCount)));
+        }
+
         [Theory]
         [InlineData(0)]
         [InlineData(Sanakan.Modules.Debug.MaxGeneratedCards + 1)]
