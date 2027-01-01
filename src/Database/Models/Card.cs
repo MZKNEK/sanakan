@@ -52,7 +52,8 @@ namespace Sanakan.Database.Models
         Expedition = 12,
         ActivityShop = 13,
         Lottery = 14,
-        Tinkering = 15
+        Tinkering = 15,
+        Giveaway = 16
     }
 
     public enum StarStyle

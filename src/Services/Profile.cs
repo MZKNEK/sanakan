@@ -483,13 +483,27 @@ namespace Sanakan.Services
                 Ultimates = cards.Count(x => x.FromFigure),
                 CustomImages = cards.Count(x => !string.IsNullOrEmpty(x.CustomImage)),
                 CustomBorders = cards.Count(x => !string.IsNullOrEmpty(x.CustomBorder)),
-                Waifu = deck != null && (deck.Waifu != 0 || deck.PremiumWaifu != 0) ? deck.GetWaifuCard() : null,
+                Waifu = (deck != null && (deck.Waifu != 0 || deck.PremiumWaifu != 0) ? deck.GetWaifuCard() : null)
+                    ?? (botUser.Id == AccountMove.BotAccount ? BotStandInWaifu(cards) : null),
                 Gallery = deck == null ? new List<Card>() : _img.ProfileGalleryCards(botUser, 12),
                 Card = id => byId.TryGetValue(id, out var card) ? card : null,
                 Anime = ImageProcessing.ToProfileAnime(shinden?.ListStats, watched),
                 Manga = ImageProcessing.ToProfileManga(shinden?.ListStats, read),
                 ImagePath = id => pictures.TryGetValue(id, out var path) ? path : null,
             };
+        }
+
+        public const int BotStandInTopWanted = 10;
+
+        // the bot has no waifu of its own, a card with its own art or one of the most wanted stands in
+        public static Card BotStandInWaifu(IEnumerable<Card> cards)
+        {
+            var list = cards.ToList();
+            var candidates = list.Where(x => !string.IsNullOrEmpty(x.CustomImage))
+                .Concat(list.Where(x => x.WhoWantsCount > 0).OrderByDescending(x => x.WhoWantsCount).Take(BotStandInTopWanted))
+                .Distinct().ToList();
+
+            return candidates.Count > 0 ? Fun.GetOneRandomFrom(candidates) : null;
         }
 
         public List<Card> GalleryCards(Database.Models.User botUser, int count) => _img.ProfileGalleryCards(botUser, count);

@@ -136,12 +136,28 @@ namespace Artifacts
                 Config = Config,
                 Logger = new ListLogger(),
             };
+            return await RunInContextAsync(caller, module, () => command(module));
+        }
+
+        public async Task<string> RunDebugAsync(ulong caller, Func<Sanakan.Modules.Debug, Task> command)
+        {
+            var waifu = new Waifu(null, null, null, new ListLogger(), null, null, null, Time, Shinden, Tags, Config);
+            var module = new Sanakan.Modules.Debug(waifu, null, null, null, Config, null, null, Time, null, null, null, null, Shinden, null)
+            {
+                Config = Config,
+                Logger = new ListLogger(),
+            };
+            return await RunInContextAsync(caller, module, () => command(module));
+        }
+
+        private async Task<string> RunInContextAsync(ulong caller, ModuleBase<SocketCommandContext> module, Func<Task> command)
+        {
             var channel = new Mock<ISocketMessageChannel>();
             channel.SetReturnsDefault(Task.FromResult(Mock.Of<IUserMessage>()));
             var context = new SocketCommandContext(_client, SocketTestObjects.Message(SocketTestObjects.User(caller), ".cmd", channel.Object));
             typeof(ModuleBase<SocketCommandContext>).GetProperty("Context").SetValue(module, context);
 
-            await command(module);
+            await command();
 
             // some replies are sent in the background
             for (var i = 0; i < 100 && !Replies(channel).Any(); i++)

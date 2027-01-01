@@ -520,6 +520,7 @@ namespace Sanakan.Extensions
                 case CardSource.Expedition: return "Wyprawa";
                 case CardSource.ActivityShop: return "Kiosk";
                 case CardSource.Lottery: return "Loteria";
+                case CardSource.Giveaway: return "Rozdawanie";
 
                 default:
                 case CardSource.Other: return "Inne";

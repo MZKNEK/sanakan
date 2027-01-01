@@ -618,9 +618,10 @@ namespace Sanakan.Modules
         public async Task ShowBotTimeAsync() => await SafeReplyAsync("", embed: $"{_time.Now()}".ToEmbedMessage(EMType.Info).Build());
 
         [Command("rozdajm", RunMode = RunMode.Async), RequireDev]
-        [Summary("rozdaje karty kilka razy")]
-        [Remarks("1 10 5 10")]
-        public async Task GiveawayCardsMultiAsync([Summary("id użytkownika")]ulong id, [Summary("liczba kart")]uint count, [Summary("czas w minutach")]uint duration = 5, [Summary("liczba powtórzeń")]uint repeat = 1)
+        [Summary("rozdaje karty kilka razy, brakujące karty może wygenerować (źródło: rozdawanie)")]
+        [Remarks("1 10 5 10 tak")]
+        public async Task GiveawayCardsMultiAsync([Summary("id użytkownika")]ulong id, [Summary("liczba kart")]uint count, [Summary("czas w minutach")]uint duration = 5, [Summary("liczba powtórzeń")]uint repeat = 1,
+            [Summary("czy generować karty, gdy rozdającemu ich zabraknie?")]bool generate = false)
         {
             var exe = new Executable("lotery-start", new Func<Task>(async () =>
             {
@@ -641,7 +642,7 @@ namespace Sanakan.Modules
             {
                 try
                 {
-                    await GiveawayCardsAsync(id, count, duration, i, repeat);
+                    await RunGiveawayAsync(id, count, duration, i, repeat, generate);
                     await Task.Delay(TimeSpan.FromSeconds(10));
                 }
                 catch (Exception ex)
@@ -842,7 +843,10 @@ namespace Sanakan.Modules
         [Command("rozdaj", RunMode = RunMode.Async), RequireDev]
         [Summary("rozdaje karty")]
         [Remarks("1 10 5")]
-        public async Task GiveawayCardsAsync([Summary("id użytkownika")]ulong id, [Summary("liczba kart")]uint count, [Summary("czas w minutach")]uint duration = 5, [Summary("które wywołanie?"), Hidden]long progress = -1, [Summary("ile wywołań?"), Hidden]uint howMuch = 0)
+        public Task GiveawayCardsAsync([Summary("id użytkownika")]ulong id, [Summary("liczba kart")]uint count, [Summary("czas w minutach")]uint duration = 5, [Summary("które wywołanie?"), Hidden]long progress = -1, [Summary("ile wywołań?"), Hidden]uint howMuch = 0)
+            => RunGiveawayAsync(id, count, duration, progress, howMuch, false);
+
+        private async Task RunGiveawayAsync(ulong id, uint count, uint duration, long progress, uint howMuch, bool generate)
         {
             var emote = Emote.Parse("<a:success:467493778752798730>");
             var time = _time.Now().AddMinutes(duration);
@@ -859,6 +863,8 @@ namespace Sanakan.Modules
                 }
 
                 var available = await db.Cards.AsQueryable().CountAsync(x => x.GameDeckId == id);
+                if (generate && available < count)
+                    available += await GenerateCardsForAsync(id, (int)Math.Min(count - available, MaxGeneratedCards), CardSource.Giveaway);
                 if (available > 0) prizeCount = Math.Min(prizeCount, available);
             }
 
@@ -2704,6 +2710,69 @@ namespace Sanakan.Modules
                 QueryCache.ExpireTag(new string[] { CacheTags.User(botuser.Id) });
 
                 await SafeReplyAsync("", embed: $"{user.Mention} otrzymał {card.GetString(false, false, true)} (postać {characterId}).".ToEmbedMessage(EMType.Success).Build());
+            }
+        }
+
+        public const int MaxGeneratedCards = 1000;
+
+        [Command("gcards", RunMode = RunMode.Async), Priority(1), RequireDev]
+        [Summary("generuje karty jak z dużych pakietów i daje je użytkownikowi o podanym id (1 - bot), kart nie wyświetla")]
+        [Remarks("1 100")]
+        public async Task GenerateCardsAsync([Summary("id użytkownika (1 - bot)")]ulong id, [Summary("liczba kart")]int count)
+        {
+            if (count < 1 || count > MaxGeneratedCards)
+            {
+                await SafeReplyAsync("", embed: $"Liczba kart musi być od 1 do {MaxGeneratedCards}.".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                if (!await db.Users.AsQueryable().AnyAsync(x => x.Id == id))
+                {
+                    await SafeReplyAsync("", embed: $"Nie ma użytkownika o id {id}.".ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
+            }
+
+            var made = await GenerateCardsForAsync(id, count, CardSource.GodIntervention);
+            var who = id == AccountMove.BotAccount ? "bota" : $"<@{id}>";
+            await SafeReplyAsync("", embed: (made < count
+                ? $"Wygenerowano {made} z {Polish.Count(count, "karty", "kart", "kart")} dla {who}, brak połączenia z Shindenem."
+                : $"Wygenerowano {Polish.Count(made, "kartę", "karty", "kart")} dla {who}.")
+                .ToEmbedMessage(made < count ? EMType.Error : EMType.Success).Build());
+        }
+
+        // drawn as if from big packs; the deck's cards are not loaded, the bot holds tens of thousands of them
+        internal async Task<int> GenerateCardsForAsync(ulong userId, int count, CardSource source)
+        {
+            using (var db = new Database.DatabaseContext(Config))
+            {
+                var user = await db.GetUserOrCreateSimpleAsync(userId, _time);
+                var cards = new List<Card>();
+                while (cards.Count < count)
+                {
+                    var pack = ItemType.BigRandomBoosterPackE.ToBoosterPack();
+                    pack.CardCnt = Math.Min(pack.CardCnt, count - cards.Count);
+                    pack.CardSourceFromPack = source;
+
+                    var drawn = await _waifu.OpenBoosterPackAsync(null, pack, user.PoolType);
+                    cards.AddRange(drawn);
+                    if (drawn.Count < pack.CardCnt)
+                        break;
+                }
+
+                foreach (var card in cards)
+                {
+                    await user.GameDeck.RemoveCharacterFromWishListAsync(card.Character, db);
+                    card.Affection += user.GameDeck.AffectionFromKarma();
+                    card.GameDeck = user.GameDeck;
+                    db.Cards.Add(card);
+                }
+
+                await db.SaveChangesAsync();
+                QueryCache.ExpireTag(new string[] { CacheTags.User(userId) });
+                return cards.Count;
             }
         }
 
