@@ -793,7 +793,8 @@ namespace Sanakan.Services
                         LpPaint(image, p =>
                         {
                             p.Fill(Brushes.Solid(GetOrCreateColor(LpTrack)), GetRoundedRectPath(x + w - 74, ry + 18, 60, 5, 2.5f));
-                            p.Fill(Brushes.Solid(color), GetRoundedRectPath(x + w - 74, ry + 18, Math.Max(5, 60 * (float)ratio), 5, 2.5f));
+                            if (ratio > 0)
+                                p.Fill(Brushes.Solid(color), GetRoundedRectPath(x + w - 74, ry + 18, Math.Max(5, 60 * (float)ratio), 5, 2.5f));
                         });
                     }
                 }
@@ -912,7 +913,8 @@ namespace Sanakan.Services
                 LpPaint(image, p =>
                 {
                     p.Fill(Brushes.Solid(GetOrCreateColor(LpTrack)), GetRoundedRectPath(rx, cy + 41, rw, 6, 3));
-                    p.Fill(Brushes.Solid(GetOrCreateColor(accent)), GetRoundedRectPath(rx, cy + 41, Math.Max(6, rw * (float)ratio), 6, 3));
+                    if (ratio > 0)
+                        p.Fill(Brushes.Solid(GetOrCreateColor(accent)), GetRoundedRectPath(rx, cy + 41, Math.Max(6, rw * (float)ratio), 6, 3));
                 });
                 cy += 60;
             }
@@ -975,7 +977,8 @@ namespace Sanakan.Services
                     LpPaint(image, p =>
                     {
                         p.Fill(Brushes.Solid(GetOrCreateColor(LpTrack)), GetRoundedRectPath(bx, cy + 5, bw, 6, 3));
-                        p.Fill(Brushes.Solid(GetOrCreateColor(accent)), GetRoundedRectPath(bx, cy + 5, Math.Max(6, bw * (float)ratio), 6, 3));
+                        if (ratio > 0)
+                            p.Fill(Brushes.Solid(GetOrCreateColor(accent)), GetRoundedRectPath(bx, cy + 5, Math.Max(6, bw * (float)ratio), 6, 3));
                     });
                 }
                 cy += 22;
@@ -1383,7 +1386,8 @@ namespace Sanakan.Services
                 LpPaint(image, p =>
                 {
                     p.Fill(Brushes.Solid(GetOrCreateColor(LpTrack)), GetRoundedRectPath(bx, cy - 4, track, 8, 4));
-                    p.Fill(Brushes.Solid(GetOrCreateColor(accent)), GetRoundedRectPath(bx, cy - 4, Math.Max(8, track * progress), 8, 4));
+                    if (progress > 0)
+                        p.Fill(Brushes.Solid(GetOrCreateColor(accent)), GetRoundedRectPath(bx, cy - 4, Math.Max(8, track * progress), 8, 4));
                 });
                 x += track + 6;
                 LpWrite(image, percent, regular12, LpDim, x, cy);

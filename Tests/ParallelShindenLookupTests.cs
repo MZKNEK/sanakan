@@ -124,5 +124,22 @@ namespace Artifacts
             Assert.Contains(Missing.ToString(), reply);
             Assert.Empty(Wishes());
         }
+
+        [Fact]
+        public async Task EveryRejectedEntry_IsListed_AndNothingIsAdded()
+        {
+            const ulong Missing2 = CustomCharacters.IdStart + 8, Third = CustomCharacters.IdStart + 3;
+            _h.Shinden.CustomCharacterInfo = id => Task.FromResult<Sanakan.ShindenCompat.Models.ICharacterInfo>(id == Missing || id == Missing2 ? null
+                : new Sanakan.ShindenCompat.Models.Entities.CharacterInfo { Id = id, FirstName = "Postać", LastName = $"{id % 1000}" });
+            await SeedAsync();
+            await _h.RunAsync(Player, x => x.AddToWishlistAsync(WishlistObjectType.Character, First));
+
+            var reply = await _h.RunAsync(Player, x => x.AddToWishlistAsync(WishlistObjectType.Character, First, Missing, Third, Missing2));
+
+            Assert.Contains($"Już masz na liście życzeń ID {First}!", reply);
+            Assert.Contains($"Nie odnaleziono postaci o ID {Missing}, {Missing2}!", reply);
+            Assert.Contains("Nic nie zostało dodane.", reply);
+            Assert.Equal(new[] { First }, Wishes().Select(x => x.ObjectId));
+        }
     }
 }

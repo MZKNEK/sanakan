@@ -37,6 +37,27 @@ namespace Artifacts
         }
 
         [Fact]
+        public void WishlistAddRejected_ListsEveryProblem()
+        {
+            var none = new ulong[0];
+            Assert.Equal("Już masz taki wpis na liście życzeń!", Sanakan.Modules.PocketWaifu.WishlistAddRejected(WishlistObjectType.Title, 1, new ulong[] { 5 }, none, none));
+            Assert.Equal("Nie odnaleziono serii o ID 42!", Sanakan.Modules.PocketWaifu.WishlistAddRejected(WishlistObjectType.Title, 1, none, new ulong[] { 42 }, none));
+            Assert.Equal("Brak połączenia z Shindenem! Spróbuj ponownie za chwilę.", Sanakan.Modules.PocketWaifu.WishlistAddRejected(WishlistObjectType.Title, 1, none, none, new ulong[] { 42 }));
+            Assert.Equal("Już masz na liście życzeń ID 1, 2!\nNie odnaleziono serii o ID 3!\nBrak połączenia z Shindenem przy ID 4! Spróbuj ponownie za chwilę.\nNic nie zostało dodane.",
+                Sanakan.Modules.PocketWaifu.WishlistAddRejected(WishlistObjectType.Title, 5, new ulong[] { 1, 2 }, new ulong[] { 3 }, new ulong[] { 4 }));
+            Assert.Equal("Nie odnaleziono serii o ID 3, 4!", Sanakan.Modules.PocketWaifu.WishlistAddRejected(WishlistObjectType.Title, 2, none, new ulong[] { 3, 4 }, none));
+        }
+
+        [Fact]
+        public void ExpeditionBlocked_GroupsTheCardsByReason()
+        {
+            Assert.Equal("@a [1] ta karta nie może się udać na tę wyprawę.\nKarta jest zbyt zmęczona.",
+                Sanakan.Modules.PocketWaifu.ExpeditionBlocked("@a", new[] { ("[1]", Expedition.BlockadeReason.Fatigue) }));
+            Assert.Equal("@a te karty nie mogą się udać na tę wyprawę, żadna nie została wysłana:\n\nKarta ma zbyt niską relację: [1] [3]\nKarta jest zbyt zmęczona: [2]",
+                Sanakan.Modules.PocketWaifu.ExpeditionBlocked("@a", new[] { ("[1]", Expedition.BlockadeReason.Affection), ("[2]", Expedition.BlockadeReason.Fatigue), ("[3]", Expedition.BlockadeReason.Affection) }));
+        }
+
+        [Fact]
         public void JoinWithinLimit_UsesTheGivenSeparator()
         {
             var lines = new[] { "a", "b", "c" };

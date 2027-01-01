@@ -76,7 +76,51 @@ namespace Sanakan.Modules
             ? "tej postaci nie ma na Shindenie, więc karty nie da się zaktualizować."
             : "nie udało się zaktualizować karty. Spróbuj ponownie za chwilę.";
 
-        public static string CharacterNotFound(ulong id) => $"Nie odnaleziono postaci o ID {id}! Jeśli ID jest poprawne, Shinden może nie odpowiadać, spróbuj ponownie za chwilę.";
+        public static string CharacterNotFound(ulong id) => CharactersNotFound(new[] { id });
+
+        private static string CharactersNotFound(IEnumerable<ulong> ids) => $"Nie odnaleziono postaci o ID {string.Join(", ", ids)}! Jeśli ID jest poprawne, Shinden może nie odpowiadać, spróbuj ponownie za chwilę.";
+
+        public static string WishlistAddRejected(WishlistObjectType type, int requested, IReadOnlyCollection<ulong> alreadyOnList, IReadOnlyCollection<ulong> notFound, IReadOnlyCollection<ulong> noConnection)
+        {
+            var lines = new List<string>();
+            if (alreadyOnList.Count > 0)
+                lines.Add(requested == 1 ? "Już masz taki wpis na liście życzeń!" : $"Już masz na liście życzeń ID {string.Join(", ", alreadyOnList)}!");
+
+            if (notFound.Count > 0)
+                lines.Add(type == WishlistObjectType.Title ? $"Nie odnaleziono serii o ID {string.Join(", ", notFound)}!" : CharactersNotFound(notFound));
+
+            if (noConnection.Count > 0)
+                lines.Add(requested == 1 ? TitleNotFound(System.Net.HttpStatusCode.ServiceUnavailable, 0) : $"Brak połączenia z Shindenem przy ID {string.Join(", ", noConnection)}! Spróbuj ponownie za chwilę.");
+
+            if (requested > alreadyOnList.Count + notFound.Count + noConnection.Count)
+                lines.Add("Nic nie zostało dodane.");
+
+            return string.Join("\n", lines);
+        }
+
+        public static string ExpeditionBlockadeText(Services.PocketWaifu.Expedition.BlockadeReason reason) => reason switch
+        {
+            Services.PocketWaifu.Expedition.BlockadeReason.Fatigue       => "Karta jest zbyt zmęczona.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Expedition    => "Karta jest na wyprawie.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Curse         => "Karta posiada klątwę.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Cage          => "Karta znajduje się w klatce.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Affection     => "Karta ma zbyt niską relację.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Tag           => "Karta ma oznaczenie blokujące wyprawę.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Rarity        => "Karta ma zbyt niską jakość.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Ultimate      => "Karta nie może być kartą ultimate.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Karma         => "Nie spełniasz wymogów karmy na wyprawę.",
+            Services.PocketWaifu.Expedition.BlockadeReason.Active        => "Karta znajduje się w talii.",
+            _ => "????"
+        };
+
+        public static string ExpeditionBlocked(string mention, IReadOnlyList<(string Card, Services.PocketWaifu.Expedition.BlockadeReason Reason)> blocked)
+        {
+            if (blocked.Count == 1)
+                return $"{mention} {blocked[0].Card} ta karta nie może się udać na tę wyprawę.\n{ExpeditionBlockadeText(blocked[0].Reason)}";
+
+            var groups = blocked.GroupBy(x => x.Reason).Select(g => $"{ExpeditionBlockadeText(g.Key).TrimEnd('.')}: {string.Join(" ", g.Select(x => x.Card))}");
+            return $"{mention} te karty nie mogą się udać na tę wyprawę, żadna nie została wysłana:\n\n{string.Join("\n", groups)}";
+        }
 
         private const string NoCardFromShinden = "nie udało się wylosować karty, brak połączenia z Shindenem. Spróbuj ponownie za chwilę, nic nie zostało zużyte.";
 
@@ -2037,94 +2081,83 @@ namespace Sanakan.Modules
         public async Task AddToWishlistAsync([Summary("typ (p - postać, t - tytuł)")] WishlistObjectType type, [Summary("IDs/WIDs")] params ulong[] ids)
         {
             ids = ids.Distinct().ToArray();
+            if (type == WishlistObjectType.Card)
+            {
+                await SafeReplyAsync("", embed: $"{Context.User.Mention} dodawanie kart do listy życzeń nie jest już wspierane!".ToEmbedMessage(EMType.Error).Build());
+                return;
+            }
+
             try
             {
                 using (var db = new Database.DatabaseContext(Config))
                 {
-                    string response = "";
                     var bUser = await db.GetUserOrCreateSimpleAsync(Context.User.Id, _time);
-                    var objs = bUser.GameDeck.Wishes.Where(x => x.Type == type && ids.Any(c => c == x.ObjectId)).ToList();
-                    if (objs.Count >= 1)
+                    var alreadyOnList = ids.Where(id => bUser.GameDeck.Wishes.Any(x => x.Type == type && x.ObjectId == id)).ToList();
+
+                    var objl = ids.Except(alreadyOnList).Select(id => new WishlistObject
                     {
-                        await SafeReplyAsync("", embed: "Już masz taki wpis na liście życzeń!".ToEmbedMessage(EMType.Error).Build());
+                        Entry = WishlistEntryType.Normal,
+                        ObjectId = id,
+                        Type = type
+                    }).ToList();
+
+                    // every entry is checked first, so the player sees all the rejected ones at once
+                    var notFound = new List<ulong>();
+                    var noConnection = new List<ulong>();
+                    if (type == WishlistObjectType.Title)
+                    {
+                        var titleInfos = await BoundedParallel.SelectAsync(objl, BoundedParallel.ShindenLookups, x => _shclient.Title.GetInfoAsync(x.ObjectId));
+                        foreach (var (obj, res1) in objl.Zip(titleInfos))
+                        {
+                            if (!res1.IsSuccessStatusCode())
+                            {
+                                (res1.Code == System.Net.HttpStatusCode.NotFound ? notFound : noConnection).Add(obj.ObjectId);
+                                continue;
+                            }
+                            obj.ObjectName = res1.Body.Title;
+                        }
+                    }
+                    else if (type == WishlistObjectType.Character)
+                    {
+                        var characterInfos = await BoundedParallel.SelectAsync(objl, BoundedParallel.ShindenLookups, x => _shinden.GetCharacterInfoAsync(x.ObjectId));
+                        foreach (var (obj, charInfo) in objl.Zip(characterInfos))
+                        {
+                            if (charInfo == null)
+                            {
+                                notFound.Add(obj.ObjectId);
+                                continue;
+                            }
+                            obj.ObjectName = charInfo.ToString();
+                        }
+                    }
+
+                    if (alreadyOnList.Count > 0 || notFound.Count > 0 || noConnection.Count > 0)
+                    {
+                        await SafeReplyAsync("", embed: WishlistAddRejected(type, ids.Length, alreadyOnList, notFound, noConnection).ToEmbedMessage(EMType.Error).Build());
                         return;
-                    }
-
-                    var objl = new List<WishlistObject>();
-                    foreach (var id in ids)
-                    {
-                        objl.Add(new WishlistObject
-                        {
-                            Entry = WishlistEntryType.Normal,
-                            ObjectId = id,
-                            Type = type
-                        });
-                    }
-
-                    switch (type)
-                    {
-                        case WishlistObjectType.Card:
-                            await SafeReplyAsync("", embed: $"{Context.User.Mention} dodawanie kart do listy życzeń nie jest już wspierane!".ToEmbedMessage(EMType.Error).Build());
-                            return;
-
-                        case WishlistObjectType.Title:
-                        {
-                            // looked up together, the database is still used one entry at a time
-                            var titleInfos = await BoundedParallel.SelectAsync(objl, BoundedParallel.ShindenLookups, x => _shclient.Title.GetInfoAsync(x.ObjectId));
-                            foreach (var (obj, res1) in objl.Zip(titleInfos))
-                            {
-                                if (!res1.IsSuccessStatusCode())
-                                {
-                                    await SafeReplyAsync("", embed: TitleNotFound(res1.Code, obj.ObjectId).ToEmbedMessage(EMType.Error).Build());
-                                    return;
-                                }
-                                response = res1.Body.Title;
-                                obj.ObjectName = res1.Body.Title;
-
-                                if (!bUser.GameDeck.WishlistIsPrivate)
-                                {
-                                    await db.UserActivities.AddAsync(new Services.UserActivityBuilder(_time).AddMisc($"t:{res1.Body.Title}")
-                                    .WithUser(bUser, Context.User).WithType(Database.Models.ActivityType.AddedToWishlistTitle, obj.ObjectId).Build());
-                                }
-                            }
-                            if (ids.Length > 1)
-                            {
-                                response = Polish.Count(ids.Length, "tytuł", "tytuły", "tytułów");
-                            }
-                            break;
-                        }
-
-                        case WishlistObjectType.Character:
-                        {
-                            var characterInfos = await BoundedParallel.SelectAsync(objl, BoundedParallel.ShindenLookups, x => _shinden.GetCharacterInfoAsync(x.ObjectId));
-                            foreach (var (obj, charInfo) in objl.Zip(characterInfos))
-                            {
-                                if (charInfo == null)
-                                {
-                                    await SafeReplyAsync("", embed: CharacterNotFound(obj.ObjectId).ToEmbedMessage(EMType.Error).Build());
-                                    return;
-                                }
-                                response = charInfo.ToString();
-                                obj.ObjectName = response;
-                                if (!bUser.GameDeck.WishlistIsPrivate)
-                                {
-                                    await db.CreateOrChangeWishlistCountByAsync(obj.ObjectId, obj.ObjectName);
-                                    await db.UserActivities.AddAsync(new Services.UserActivityBuilder(_time).AddMisc($"c:{response.ToString().Trim()}")
-                                    .WithUser(bUser, Context.User).WithType(Database.Models.ActivityType.AddedToWishlistCharacter, obj.ObjectId).Build());
-                                }
-                            }
-                            if (ids.Length > 1)
-                            {
-                                response = $"{ids.Length} postaci";
-                            }
-                            break;
-                        }
                     }
 
                     foreach (var obj in objl)
                     {
+                        if (!bUser.GameDeck.WishlistIsPrivate)
+                        {
+                            if (type == WishlistObjectType.Title)
+                            {
+                                await db.UserActivities.AddAsync(new Services.UserActivityBuilder(_time).AddMisc($"t:{obj.ObjectName}")
+                                    .WithUser(bUser, Context.User).WithType(Database.Models.ActivityType.AddedToWishlistTitle, obj.ObjectId).Build());
+                            }
+                            else if (type == WishlistObjectType.Character)
+                            {
+                                await db.CreateOrChangeWishlistCountByAsync(obj.ObjectId, obj.ObjectName);
+                                await db.UserActivities.AddAsync(new Services.UserActivityBuilder(_time).AddMisc($"c:{obj.ObjectName.Trim()}")
+                                    .WithUser(bUser, Context.User).WithType(Database.Models.ActivityType.AddedToWishlistCharacter, obj.ObjectId).Build());
+                            }
+                        }
                         bUser.GameDeck.Wishes.Add(obj);
                     }
+
+                    var response = ids.Length <= 1 ? objl.FirstOrDefault()?.ObjectName ?? ""
+                        : type == WishlistObjectType.Title ? Polish.Count(ids.Length, "tytuł", "tytuły", "tytułów") : $"{ids.Length} postaci";
                     bUser.MarkActivity(_time.Now());
 
                     await db.SaveChangesAsync();
@@ -4616,31 +4649,24 @@ namespace Sanakan.Modules
                     return;
                 }
 
+                var blocked = new List<(Card Card, Expedition.BlockadeReason Reason)>();
                 foreach (var card in cardsSelected)
                 {
                     _ = card.RecoverFatigue(_time);
                     var expeditionBlockadeType = _expedition.IsValidToGo(botUser, card, expedition, _tags);
                     if (expeditionBlockadeType != Expedition.BlockadeReason.None)
-                    {
-                        var reason = expeditionBlockadeType switch
-                        {
-                            Expedition.BlockadeReason.Fatigue       => "Karta jest zbyt zmęczona.",
-                            Expedition.BlockadeReason.Expedition    => "Karta jest na wyprawie.",
-                            Expedition.BlockadeReason.Curse         => "Karta posiada klątwę.",
-                            Expedition.BlockadeReason.Cage          => "Karta znajduje się w klatce.",
-                            Expedition.BlockadeReason.Affection     => "Karta ma zbyt niską relację.",
-                            Expedition.BlockadeReason.Tag           => "Karta ma oznaczenie blokujące wyprawę.",
-                            Expedition.BlockadeReason.Rarity        => "Karta ma zbyt niską jakość.",
-                            Expedition.BlockadeReason.Ultimate      => "Karta nie może być kartą ultimate.",
-                            Expedition.BlockadeReason.Karma         => "Nie spełniasz wymogów karmy na wyprawę.",
-                            Expedition.BlockadeReason.Active        => "Karta znajduje się w talii.",
-                            _ => "????"
-                        };
+                        blocked.Add((card, expeditionBlockadeType));
+                }
 
-                        await SafeReplyAsync("", embed: $"{Context.User.Mention} {card.GetIdWithUrl()} ta karta nie może się udać na tę wyprawę.\n{reason}".ToEmbedMessage(EMType.Error).Build());
-                        return;
-                    }
+                if (blocked.Count > 0)
+                {
+                    await SafeReplyAsync("", embed: ExpeditionBlocked(Context.User.Mention, blocked.Select(x => (x.Card.GetIdWithUrl(), x.Reason)).ToList())
+                        .ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
 
+                foreach (var card in cardsSelected)
+                {
                     card.Expedition = expedition;
                     card.ExpeditionDate = _time.Now();
                 }

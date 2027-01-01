@@ -109,6 +109,34 @@ namespace Artifacts
         }
 
         [Fact]
+        public async Task Expedition_ListsEveryBlockedCard_AndSendsNone()
+        {
+            await SeedAsync();
+
+            var reply = await RunAsync(x => x.SendCardToExpeditionAsync(CardExpedition.NormalItemWithExp, 601, 604, 605, 700));
+
+            Assert.Contains("Karta znajduje się w klatce: ", reply);
+            Assert.Contains("Karta jest na wyprawie: ", reply);
+            Assert.Contains("[604]", reply);
+            Assert.Contains("[605]", reply);
+            Assert.Contains("[700]", reply);
+            Assert.DoesNotContain("[601]", reply);
+            Assert.Equal(CardExpedition.None, Card(Read(), 601).Expedition);
+        }
+
+        [Fact]
+        public async Task Expedition_OneBlockedCard_KeepsTheOldMessage()
+        {
+            await SeedAsync();
+
+            var reply = await RunAsync(x => x.SendCardToExpeditionAsync(CardExpedition.NormalItemWithExp, 601, 604));
+
+            Assert.Contains("[604]", reply);
+            Assert.Contains("ta karta nie może się udać na tę wyprawę.\nKarta znajduje się w klatce.", reply);
+            Assert.Equal(CardExpedition.None, Card(Read(), 601).Expedition);
+        }
+
+        [Fact]
         public async Task Waifu_LowersTheCardsOfThePreviousFavorite()
         {
             await SeedAsync();
