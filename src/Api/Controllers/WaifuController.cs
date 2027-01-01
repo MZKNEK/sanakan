@@ -448,6 +448,75 @@ namespace Sanakan.Api.Controllers
         }
 
         /// <summary>
+        /// Pobiera graczy, którzy mają postać z karty na publicznej liście życzeń, jak komenda kc (wymagany x-user-key lub Bearer od użytkownika)
+        /// </summary>
+        /// <param name="wid">WID karty</param>
+        /// <returns>gracze, pusta lista gdy nikt nie chce tej karty</returns>
+        /// <response code="404">Card not found</response>
+        [HttpGet("card/{wid}/wishers"), Authorize(Policy = "Player")]
+        public async Task<ActionResult<IEnumerable<WishlistWisher>>> GetCardWishersAsync(ulong wid)
+        {
+            using (var db = CreateDatabaseContext())
+            {
+                var character = await db.Cards.AsNoTracking().Where(x => x.Id == wid).Select(x => (ulong?)x.Character).FirstOrDefaultAsync();
+                if (character == null)
+                    return "Card not found".ToResponse(404);
+
+                return await ToWishersAsync(await SearchPreview.LoadCharacterWishersAsync(db, character.Value));
+            }
+        }
+
+        /// <summary>
+        /// Pobiera graczy, którzy mają postać na publicznej liście życzeń, jak komenda kcp (wymagany x-user-key lub Bearer od użytkownika)
+        /// </summary>
+        /// <param name="id">id postaci z shindena</param>
+        /// <returns>gracze, pusta lista gdy nikt nie ma tej postaci na liście</returns>
+        [HttpGet("character/{id}/wishers"), Authorize(Policy = "Player")]
+        public async Task<ActionResult<IEnumerable<WishlistWisher>>> GetCharacterWishersAsync(ulong id)
+        {
+            using (var db = CreateDatabaseContext())
+            {
+                return await ToWishersAsync(await SearchPreview.LoadCharacterWishersAsync(db, id));
+            }
+        }
+
+        /// <summary>
+        /// Pobiera graczy, którzy mają tytuł na publicznej liście życzeń, jak komenda kca (wymagany x-user-key lub Bearer od użytkownika)
+        /// </summary>
+        /// <param name="id">id tytułu z shindena</param>
+        /// <returns>gracze, pusta lista gdy nikt nie ma tego tytułu na liście</returns>
+        [HttpGet("title/{id}/wishers"), Authorize(Policy = "Player")]
+        public async Task<ActionResult<IEnumerable<WishlistWisher>>> GetTitleWishersAsync(ulong id)
+        {
+            using (var db = CreateDatabaseContext())
+            {
+                return await ToWishersAsync(await SearchPreview.LoadTitleWishersAsync(db, id));
+            }
+        }
+
+        // the Shinden name of a linked account, otherwise the nick on the main guild; unreachable Shinden falls back to names seen before
+        private async Task<List<WishlistWisher>> ToWishersAsync(List<GameDeck> decks)
+        {
+            var shindenIds = decks.Select(x => x.User?.Shinden ?? 0).Where(x => x != 0).Distinct().ToList();
+            Dictionary<ulong, string> names;
+            try
+            {
+                names = shindenIds.Count == 0 ? new Dictionary<ulong, string>() : await _shinden.GetUserNamesAsync(shindenIds);
+            }
+            catch (Exception)
+            {
+                names = shindenIds.Select(x => (Id: x, Name: _shinden.GetCachedUserName(x))).Where(x => x.Name != null).ToDictionary(x => x.Id, x => x.Name);
+            }
+
+            var now = _time.Now();
+            return decks.Select(x => WishlistWisher.From(x, now, names.GetValueOrDefault(x.User?.Shinden ?? 0) ?? DiscordNickOf(x.Id))).ToList();
+        }
+
+        // null for a player the bot does not see
+        protected virtual string DiscordNickOf(ulong id)
+            => ((Discord.IUser)_client?.GetGuild(UserController.MainGuildId)?.GetUser(id) ?? _client?.GetUser(id))?.GetUserNickInGuild();
+
+        /// <summary>
         /// Pobiera topkę życzeń użytkowników
         /// </summary>
         /// <param name="count">jak dużo wpisów</param>

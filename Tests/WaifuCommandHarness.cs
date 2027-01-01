@@ -35,6 +35,8 @@ namespace Artifacts
         public HashSet<ulong> FailingTitleInfos { get; } = new HashSet<ulong>();
         // character id -> "first last" name answered by character/{id}
         public Dictionary<ulong, string> Characters { get; } = new Dictionary<ulong, string>();
+        // shinden user id -> name answered by users/by-ids; while empty the names answer 404
+        public Dictionary<ulong, string> UserNames { get; } = new Dictionary<ulong, string>();
         public int TitleCharactersRequests => _titleCharactersRequests;
         private int _titleCharactersRequests;
 
@@ -89,6 +91,13 @@ namespace Artifacts
                     ctx.Response.ContentType = "application/json";
                     var body = new Newtonsoft.Json.Linq.JObject { ["title"] = title };
                     await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(body.ToString()));
+                }
+                else if (ctx.Request.Url.AbsolutePath.EndsWith("/users/by-ids") && UserNames.Count > 0)
+                {
+                    var items = new Newtonsoft.Json.Linq.JArray(ctx.Request.QueryString["ids"].Split(',').Select(ulong.Parse)
+                        .Where(UserNames.ContainsKey).Select(x => new Newtonsoft.Json.Linq.JObject { ["id"] = x, ["name"] = UserNames[x], ["avatar"] = Newtonsoft.Json.Linq.JValue.CreateNull() }));
+                    ctx.Response.ContentType = "application/json";
+                    await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(new Newtonsoft.Json.Linq.JObject { ["items"] = items }.ToString()));
                 }
                 else
                 {

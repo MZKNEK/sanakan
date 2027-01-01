@@ -137,14 +137,25 @@ namespace Sanakan.Services.PocketWaifu
             }
         }
 
+        // decks with the character on a public wishlist, the same for the kc command and the API
+        public static async Task<List<GameDeck>> LoadCharacterWishersAsync(Database.DatabaseContext db, ulong character)
+        {
+            // id order as before, when the wishes include made the query sort by deck; sorted here because SQLite cannot order by ulong
+            return (await db.GameDecks.AsQueryable().AsNoTracking().Where(x => !x.WishlistIsPrivate).Include(x => x.User)
+                .Where(x => x.Wishes.Any(c => c.Type == WishlistObjectType.Character && c.ObjectId == character)).ToListAsync()).OrderBy(x => x.Id).ToList();
+        }
+
+        // decks with the title on a public wishlist, the same for the kca command and the API
+        public static Task<List<GameDeck>> LoadTitleWishersAsync(Database.DatabaseContext db, ulong title)
+            => db.GameDecks.AsQueryable().AsNoTracking().Include(x => x.User)
+                .Where(x => !x.WishlistIsPrivate && x.Wishes.Any(c => c.Type == WishlistObjectType.Title && c.ObjectId == title)).ToListAsync();
+
         // players with the character on a public wishlist, empty when there are none; refreshes the character's wishlist counter
         public async Task<(List<string> Users, int Count)> GetWhoWantsAsync(ulong character, string name, bool showNames, bool hideInactive, SocketGuild guild)
         {
             using (var db = new Database.DatabaseContext(_config))
             {
-                // id order as before, when the wishes include made the query sort by deck; sorted here because SQLite cannot order by ulong
-                var wishlists = (await db.GameDecks.AsQueryable().AsNoTracking().Where(x => !x.WishlistIsPrivate).Include(x => x.User)
-                    .Where(x => x.Wishes.Any(c => c.Type == WishlistObjectType.Character && c.ObjectId == character)).ToListAsync()).OrderBy(x => x.Id).ToList();
+                var wishlists = await LoadCharacterWishersAsync(db, character);
                 var wCount = wishlists.Count;
                 var aCount = wishlists.Count(x => x.IsUserActive(_time.Now()));
                 if (hideInactive)
@@ -181,8 +192,7 @@ namespace Sanakan.Services.PocketWaifu
         {
             using (var db = new Database.DatabaseContext(_config))
             {
-                var wishlists = await db.GameDecks.AsQueryable().AsNoTracking().Include(x => x.User)
-                    .Where(x => !x.WishlistIsPrivate && x.Wishes.Any(c => c.Type == WishlistObjectType.Title && c.ObjectId == title)).ToListAsync();
+                var wishlists = await LoadTitleWishersAsync(db, title);
                 if (hideInactive)
                 {
                     wishlists = wishlists.Where(x => x.IsUserActive(_time.Now())).ToList();
