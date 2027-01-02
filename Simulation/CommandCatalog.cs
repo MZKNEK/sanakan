@@ -101,6 +101,10 @@ public static class CommandCatalog
         ["karcianka-"] = T(ChannelKind.Command, "karcianka-"),
         ["poświęć"] = T(ChannelKind.Waifu, c => $"poświęć {c.Card} {c.Card}"),
         ["wyzwól"] = T(ChannelKind.Waifu, c => c.Random.Next(2) == 0 ? $"wyzwól {c.Card}" : $"wyzwól {c.Card} {c.Card} {c.Card}"),
+        ["kolor strony"] = T(ChannelKind.Waifu, c => $"kolor strony #{c.Random.Next(0x1000000):x6}"),
+        ["pozycja tła strony"] = T(ChannelKind.Waifu, c => $"pozycja tła strony {c.Random.Next(101)}"),
+        // the image link is probed on the internet unless its host is refused, so the simulation sends a refused one
+        ["tło strony"] = T(ChannelKind.Waifu, "tło strony https://example.com/tlo.png"),
         ["koszary"] = T(ChannelKind.Waifu, "koszary"),
         ["pomoc"] = T(ChannelKind.Command, "pomoc"),
         ["idp"] = T(ChannelKind.Command, "idp"),

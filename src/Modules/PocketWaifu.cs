@@ -2663,34 +2663,10 @@ namespace Sanakan.Modules
 
         [Command("kolor strony")]
         [Alias("site color")]
-        [Summary("zmienia kolor przewodni profilu na stronie waifu (200 TC)")]
+        [Summary("zmienia kolor przewodni profilu na stronie waifu (jednorazowo 1000 TC)")]
         [Remarks("#dc5341"), RequireWaifuCommandChannel]
-        public async Task ChangeWaifuSiteForegroundColorAsync([Summary("kolor w formacie hex")] string color)
-        {
-            var tcCost = 200;
-            using (var db = new Database.DatabaseContext(Config))
-            {
-                var botuser = await db.GetUserOrCreateSimpleAsync(Context.User.Id, _time);
-                if (botuser.TcCnt < tcCost)
-                {
-                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie posiadasz wystarczającej liczby TC!".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                if (!color.IsAColorInHEX())
-                {
-                    await SafeReplyAsync("", embed: "Nie wykryto koloru! Upewnij się, że podałeś poprawny kod HEX!".ToEmbedMessage(EMType.Error).Build());
-                    return;
-                }
-
-                botuser.TcCnt -= tcCost;
-                botuser.GameDeck.ForegroundColor = color;
-
-                await db.SaveChangesAsync();
-
-                await SafeReplyAsync("", embed: $"Zmieniono kolor na stronie waifu użytkownika: {Context.User.Mention}!".ToEmbedMessage(EMType.Success).Build());
-            }
-        }
+        public Task ChangeWaifuSiteForegroundColorAsync([Summary("kolor w formacie hex")] string color)
+            => SetSiteLookAsync(SiteLook.Part.Color, color, "kolor");
 
         [Command("szczegół strony")]
         [Alias("szczegoł strony", "szczegol strony", "szczegól strony", "site fg", "site foreground")]
@@ -2698,7 +2674,6 @@ namespace Sanakan.Modules
         [Remarks("https://sanakan.pl/i/example_foreground.webp"), RequireWaifuCommandChannel]
         public async Task ChangeWaifuSiteForegroundAsync([Summary("bezpośredni adres do obrazka")] string imgUrl)
         {
-            var tcCost = 500;
             var imageCheck = await _img.CheckSiteImageUrlAsync(imgUrl);
             if (imageCheck.IsError())
             {
@@ -2706,26 +2681,7 @@ namespace Sanakan.Modules
                 return;
             }
 
-            using (var db = new Database.DatabaseContext(Config))
-            {
-                var botuser = await db.GetUserOrCreateSimpleAsync(Context.User.Id, _time);
-                if (string.IsNullOrEmpty(botuser.GameDeck.ForegroundImageUrl))
-                {
-                    if (botuser.TcCnt < tcCost)
-                    {
-                        await SafeReplyAsync("", embed: $"{Context.User.Mention} nie posiadasz wystarczającej liczby TC!".ToEmbedMessage(EMType.Error).Build());
-                        return;
-                    }
-
-                    botuser.TcCnt -= tcCost;
-                }
-
-                botuser.GameDeck.ForegroundImageUrl = imageCheck.Url;
-
-                await db.SaveChangesAsync();
-
-                await SafeReplyAsync("", embed: $"Zmieniono szczegół na stronie waifu użytkownika: {Context.User.Mention}!".ToEmbedMessage(EMType.Success).Build());
-            }
+            await SetSiteLookAsync(SiteLook.Part.Foreground, imageCheck.Url, "szczegół");
         }
 
         [Command("tło strony")]
@@ -2734,7 +2690,6 @@ namespace Sanakan.Modules
         [Remarks("https://sanakan.pl/i/example_background.webp"), RequireWaifuCommandChannel]
         public async Task ChangeWaifuSiteBackgroundAsync([Summary("bezpośredni adres do obrazka")] string imgUrl)
         {
-            var tcCost = 2000;
             var imageCheck = await _img.CheckSiteImageUrlAsync(imgUrl);
             if (imageCheck.IsError())
             {
@@ -2742,25 +2697,29 @@ namespace Sanakan.Modules
                 return;
             }
 
+            await SetSiteLookAsync(SiteLook.Part.Background, imageCheck.Url, "tło");
+        }
+
+        private async Task SetSiteLookAsync(SiteLook.Part part, string value, string name)
+        {
             using (var db = new Database.DatabaseContext(Config))
             {
                 var botuser = await db.GetUserOrCreateSimpleAsync(Context.User.Id, _time);
-                if (string.IsNullOrEmpty(botuser.GameDeck.BackgroundImageUrl))
+                var result = SiteLook.Set(botuser, part, value);
+                if (result.Error == SiteLook.Error.InvalidColor)
                 {
-                    if (botuser.TcCnt < tcCost)
-                    {
-                        await SafeReplyAsync("", embed: $"{Context.User.Mention} nie posiadasz wystarczającej liczby TC!".ToEmbedMessage(EMType.Error).Build());
-                        return;
-                    }
-
-                    botuser.TcCnt -= tcCost;
+                    await SafeReplyAsync("", embed: "Nie wykryto koloru! Upewnij się, że podałeś poprawny kod HEX!".ToEmbedMessage(EMType.Error).Build());
+                    return;
                 }
-
-                botuser.GameDeck.BackgroundImageUrl = imageCheck.Url;
+                if (result.Error == SiteLook.Error.NotEnoughTc)
+                {
+                    await SafeReplyAsync("", embed: $"{Context.User.Mention} nie posiadasz wystarczającej liczby TC!".ToEmbedMessage(EMType.Error).Build());
+                    return;
+                }
 
                 await db.SaveChangesAsync();
 
-                await SafeReplyAsync("", embed: $"Zmieniono tło na stronie waifu użytkownika: {Context.User.Mention}!".ToEmbedMessage(EMType.Success).Build());
+                await SafeReplyAsync("", embed: $"Zmieniono {name} na stronie waifu użytkownika: {Context.User.Mention}!".ToEmbedMessage(EMType.Success).Build());
             }
         }
 

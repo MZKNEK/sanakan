@@ -122,6 +122,12 @@ public static class ApiCatalog
         ["api:unleash"] = new("extra unleash a card", HttpMethod.Post, Auth.Player, c => $"api/waifu/card/{OwnCard(c)}/unleash"),
         ["api:unleash-many"] = new("extra unleash cards", HttpMethod.Post, Auth.Player, _ => "api/waifu/cards/unleash",
             c => $"[{OwnCard(c)},{OwnCard(c)},{OwnCard(c)}]"),
+        // only for --extra: the look of the waifu site profile; the image link has a refused host, as others are probed on the internet
+        ["api:site"] = new("extra site look", HttpMethod.Get, Auth.Player, _ => "api/waifu/site"),
+        ["api:site-color"] = new("extra site color", HttpMethod.Put, Auth.Player, _ => "api/waifu/site/color", c => $"\"#{c.Random.Next(0x1000000):x6}\""),
+        ["api:site-position"] = new("extra site position", HttpMethod.Put, Auth.Player,
+            c => c.Random.Next(2) == 0 ? "api/waifu/site/background/position" : "api/waifu/site/foreground/position", c => c.Random.Next(101).ToString()),
+        ["api:site-background"] = new("extra site background", HttpMethod.Put, Auth.Player, _ => "api/waifu/site/background", _ => "\"https://example.com/tlo.png\""),
         // only for --extra: card offers and wishlist matches between two players
         ["api:offers"] = new("extra offers", HttpMethod.Get, Auth.Player, _ => "api/waifu/offers"),
         ["api:offer-create"] = new("extra offer create", HttpMethod.Post, Auth.Player, _ => "api/waifu/offers", OfferBody),

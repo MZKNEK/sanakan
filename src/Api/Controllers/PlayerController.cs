@@ -47,10 +47,12 @@ namespace Sanakan.Api.Controllers
         private readonly SessionManager _sessions;
         private readonly Shinden _shinden;
         private readonly DiscordSocketClient _client;
+        private readonly ImageProcessing _img;
 
         public PlayerController(IConfig config, ISystemTime time, IExecutor executor, TagHelper tags, Waifu waifu, SessionManager sessions, Shinden shinden,
-            DiscordSocketClient client = null)
+            DiscordSocketClient client = null, ImageProcessing img = null)
         {
+            _img = img;
             _client = client;
             _config = config;
             _time = time;
@@ -474,6 +476,128 @@ namespace Sanakan.Api.Controllers
         }
 
         /// <summary>
+        /// Pobiera wygląd profilu na stronie waifu: kolor, obrazki tła i szczegółu, ich położenie oraz koszt kolejnych zmian
+        /// </summary>
+        [HttpGet("site"), ProducesResponseType(typeof(UserSiteLook), 200)]
+        public Task<IActionResult> GetSiteLookAsync() => WithPlayerAsync(q => q, UserSiteLook.From);
+
+        /// <summary>
+        /// Ustawia kolor przewodni profilu na stronie waifu (jak polecenie kolor strony)
+        /// </summary>
+        /// <remarks>
+        /// Pierwsze ustawienie kosztuje 1000 TC, każda kolejna zmiana jest darmowa. Kasowania nie ma.
+        /// Błędy mają pole code: invalid_color, not_enough_tc (details.cost - koszt, details.tc - saldo).
+        /// </remarks>
+        /// <param name="color">kolor w formacie hex, np. "#dc5341" albo "#d54"</param>
+        /// <response code="400">Invalid color</response>
+        /// <response code="409">Not enough TC</response>
+        [HttpPut("site/color"), ProducesResponseType(typeof(UserSiteLookChange), 200)]
+        public Task<IActionResult> SetSiteColorAsync([FromBody] string color)
+            => SetSiteLookAsync(SiteLook.Part.Color, color);
+
+        /// <summary>
+        /// Ustawia obrazek tła profilu na stronie waifu (jak polecenie tło strony)
+        /// </summary>
+        /// <remarks>
+        /// Pierwsze ustawienie kosztuje 2000 TC, każda kolejna zmiana jest darmowa. Kasowania nie ma.
+        /// Obrazek musi być na jednym z dozwolonych hostów; zapisywany jest adres, a nie kopia obrazka.
+        /// Błędy mają pole code: not_url, wrong_extension, blacklisted_host (details.allowedHosts - dozwolone hosty),
+        /// transform_error, too_large, not_enough_tc (details.cost - koszt, details.tc - saldo).
+        /// </remarks>
+        /// <param name="url">bezpośredni adres do obrazka</param>
+        /// <response code="400">Invalid image url</response>
+        /// <response code="409">Not enough TC</response>
+        [HttpPut("site/background"), ProducesResponseType(typeof(UserSiteLookChange), 200)]
+        public Task<IActionResult> SetSiteBackgroundAsync([FromBody] string url)
+            => SetSiteImageAsync(SiteLook.Part.Background, url);
+
+        /// <summary>
+        /// Ustawia obrazek szczegółu nakładanego na tło profilu na stronie waifu (jak polecenie szczegół strony)
+        /// </summary>
+        /// <remarks>
+        /// Pierwsze ustawienie kosztuje 500 TC, każda kolejna zmiana jest darmowa. Kasowania nie ma.
+        /// Obrazek musi być na jednym z dozwolonych hostów; zapisywany jest adres, a nie kopia obrazka.
+        /// Błędy mają pole code: not_url, wrong_extension, blacklisted_host (details.allowedHosts - dozwolone hosty),
+        /// transform_error, too_large, not_enough_tc (details.cost - koszt, details.tc - saldo).
+        /// </remarks>
+        /// <param name="url">bezpośredni adres do obrazka</param>
+        /// <response code="400">Invalid image url</response>
+        /// <response code="409">Not enough TC</response>
+        [HttpPut("site/foreground"), ProducesResponseType(typeof(UserSiteLookChange), 200)]
+        public Task<IActionResult> SetSiteForegroundAsync([FromBody] string url)
+            => SetSiteImageAsync(SiteLook.Part.Foreground, url);
+
+        /// <summary>
+        /// Ustawia położenie obrazka tła profilu na stronie waifu (jak polecenie pozycja tła strony, za darmo)
+        /// </summary>
+        /// <param name="position">pozycja w % od 0 do 100</param>
+        /// <response code="400">Pole code: invalid_position</response>
+        [HttpPut("site/background/position"), ProducesResponseType(typeof(UserSiteLookChange), 200)]
+        public Task<IActionResult> SetSiteBackgroundPositionAsync([FromBody] int position)
+            => SetSitePositionAsync(position, false);
+
+        /// <summary>
+        /// Ustawia położenie obrazka szczegółu profilu na stronie waifu (jak polecenie pozycja szczegółu strony, za darmo)
+        /// </summary>
+        /// <param name="position">pozycja w % od 0 do 100</param>
+        /// <response code="400">Pole code: invalid_position</response>
+        [HttpPut("site/foreground/position"), ProducesResponseType(typeof(UserSiteLookChange), 200)]
+        public Task<IActionResult> SetSiteForegroundPositionAsync([FromBody] int position)
+            => SetSitePositionAsync(position, true);
+
+        // the link is probed before the queue, as the command does, so a slow host does not hold the player's other operations
+        private async Task<IActionResult> SetSiteImageAsync(SiteLook.Part part, string url)
+        {
+            if (!TryGetDiscordId(out _))
+                return NoClaim();
+
+            var check = await _img.CheckSiteImageUrlAsync(url);
+            if (check.IsError())
+                return SiteImageError(check);
+
+            return await SetSiteLookAsync(part, check.Url);
+        }
+
+        private Task<IActionResult> SetSiteLookAsync(SiteLook.Part part, string value)
+            => RunAsPlayerAsync($"site-{part.ToString().ToLowerInvariant()}", async (db, discordId) =>
+            {
+                var buser = await db.GetUserOrCreateSimpleAsync(discordId, _time);
+                var result = SiteLook.Set(buser, part, value);
+                if (result.Error == SiteLook.Error.InvalidColor)
+                    return ApiResponses.WithCode(400, InvalidColorCode, "Invalid color, use hex like #dc5341!");
+                if (result.Error == SiteLook.Error.NotEnoughTc)
+                    return ApiResponses.Conflict(NotEnoughTcCode, "Not enough TC!", new { cost = result.Cost, tc = buser.TcCnt });
+
+                await db.SaveChangesAsync();
+                return Ok(new UserSiteLookChange { Cost = result.Cost, Look = UserSiteLook.From(buser) });
+            });
+
+        private Task<IActionResult> SetSitePositionAsync(int position, bool foreground)
+        {
+            if (!SiteLook.IsValidPosition(position))
+                return Task.FromResult(ApiResponses.WithCode(400, InvalidPositionCode, $"Position must be from 0 to {SiteLook.MaxPosition}!") as IActionResult);
+
+            return RunAsPlayerAsync(foreground ? "site-foreground-position" : "site-background-position", async (db, discordId) =>
+            {
+                var buser = await db.GetUserOrCreateSimpleAsync(discordId, _time);
+                if (foreground) buser.GameDeck.ForegroundPosition = position;
+                else buser.GameDeck.BackgroundPosition = position;
+                await db.SaveChangesAsync();
+
+                return Ok(new UserSiteLookChange { Cost = 0, Look = UserSiteLook.From(buser) });
+            });
+        }
+
+        private static IActionResult SiteImageError(ImageCheckResult check) => check.Status switch
+        {
+            ImageUrlCheckResult.BlacklistedHost => ApiResponses.WithCode(400, "blacklisted_host", "This image host is not allowed!", new { allowedHosts = check.AllowedHosts }),
+            ImageUrlCheckResult.WrongExtension => ApiResponses.WithCode(400, "wrong_extension", "The url does not lead to an image!"),
+            ImageUrlCheckResult.TransformError => ApiResponses.WithCode(400, "transform_error", "The url could not be turned into a direct image url!"),
+            ImageUrlCheckResult.TooLarge => ApiResponses.WithCode(400, "too_large", $"The image is too large (max {ImageProcessing.MaxImageBytes / (1024 * 1024)} MB)!"),
+            _ => ApiResponses.WithCode(400, "not_url", "Not a valid url!"),
+        };
+
+        /// <summary>
         /// Ustawia kolejność kart w galerii
         /// </summary>
         /// <param name="wids">WID kart w kolejności wyświetlania</param>
@@ -751,6 +875,9 @@ namespace Sanakan.Api.Controllers
         public const string AlreadyTradableCode = "already_tradable";
         public const string OnExpeditionCode = "on_expedition";
         public const string NotEnoughCtCode = "not_enough_ct";
+        public const string NotEnoughTcCode = "not_enough_tc";
+        public const string InvalidColorCode = "invalid_color";
+        public const string InvalidPositionCode = "invalid_position";
 
         private static IActionResult TagExists(Tag tag) => ApiResponses.Conflict(TagExistsCode, "Tag already exists!", new { tagId = tag.Id });
 

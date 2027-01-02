@@ -127,11 +127,11 @@ namespace Artifacts
         public Sanakan.Services.Session.SessionManager NewSessions() => new Sanakan.Services.Session.SessionManager(_client, Mock.Of<IExecutor>(), new ListLogger());
 
         public async Task<string> RunAsync(ulong caller, Func<WaifuModule, Task> command, Waifu waifu = null, Sanakan.Services.Session.SessionManager sessions = null,
-            IExecutor executor = null)
+            IExecutor executor = null, Sanakan.Services.ImageProcessing img = null)
         {
             waifu ??= new Waifu(null, null, null, new ListLogger(), null, null, null, Time, Shinden, Tags, Config);
             var module = new WaifuModule(waifu, null, new ListLogger(), new Lottery(Shinden),
-                sessions ?? NewSessions(), Config, executor, null, Time, null, Shinden, Tags, new Expedition(Time))
+                sessions ?? NewSessions(), Config, executor, null, Time, img, Shinden, Tags, new Expedition(Time))
             {
                 Config = Config,
                 Logger = new ListLogger(),
