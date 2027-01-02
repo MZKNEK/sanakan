@@ -1,6 +1,6 @@
-# 1.5.2.13
+# 1.5.2.14
 
-Data: 2027-01-01
+Data: 2027-01-02
 
-- Naprawiono kartę na profilu bota, która się nie pokazywała — teraz widać ją także na profilu na stronie.
-- Naprawiono karty wygrywane w loterii kart, które nie miały wpisanej liczby chętnych.
+- Dodano możliwość zmiany koloru, tła i szczegółu profilu na stronie waifu oraz ich położenia prosto ze strony.
+- Zmieniono cenę koloru profilu na stronie waifu: pierwsze ustawienie kosztuje 1000 TC, a każda kolejna zmiana jest darmowa (kto ma już ustawiony kolor, zmienia go za darmo).
